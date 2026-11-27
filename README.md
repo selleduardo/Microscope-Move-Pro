@@ -23,8 +23,7 @@ resources/
   icons/               # UI icons (LEDs, window icon, buttons)
   images/              # About-dialog images
 scripts/
-  testCorvus.py        # manual smoke test for the Corvus stage driver
+  testCorvus.py        # manual test for the Corvus stage driver
 legacy/                # superseded modules (Newport motors, PAXCam, IngaasCam, old MainWindow) kept for reference
-run.bat                # Windows launcher, see "Deploying on a shared Windows PC"
 positions.txt          # saved stage positions, generated on first run (git-ignored)
 ```
