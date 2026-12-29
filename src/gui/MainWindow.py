@@ -20,20 +20,11 @@ from PyQt6.QtCore import Qt, QTimer, QPoint, QRectF, QDir
 from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox, QLabel, QColorDialog
 from PyQt6.QtGui import QIcon, QPixmap, QImage, QColor, QCursor, QTransform, QPainter, QBrush, QPolygon, QFont, QTextOption, QAction, QKeySequence, QShortcut
 
-# from hardware import PAXCam
-# from hardware import IngaasCam
 from hardware import USBCam
 
 from hardware import CorvusStage
 
 from config import CONFIG_FILE, load_config
-
-ilmd_available = False
-try:
-    import importlib.metadata
-    ilmd_available = True
-except:
-    pass
 
 # Paths are resolved relative to this file so the app works regardless of
 # the current working directory it's launched from.
@@ -42,6 +33,7 @@ BASE_DIR = GUI_DIR.parent.parent
 ICONS_DIR = BASE_DIR / "resources" / "icons"
 IMAGES_DIR = BASE_DIR / "resources" / "images"
 POSITIONS_FILE = BASE_DIR / "positions.txt"
+CALIBRATION_WIDTH = 1280  # px, capture width that config.ini's px_per_um_per_mag refers to
 
 FormUI, WindowUI = uic.loadUiType(str(GUI_DIR / "MainWindow_UI.ui"))
 
@@ -172,6 +164,7 @@ class MainWindow(FormUI, WindowUI):
         self.LoadSavedPos()
         self.setupOtherUi()
         self.SetupActions()
+        self.CalcCalibrationScale()
         self.show()
         self.setWindowIcon(QIcon(str(ICONS_DIR / "micro.ico")))
 
@@ -520,7 +513,9 @@ class MainWindow(FormUI, WindowUI):
             self.img = self.camThread.get()
             pix = QPixmap(self.camView.width(), self.camView.height())
             pix.fill(Qt.GlobalColor.black)
-            img = self.img.scaled(self.camView.width(), self.camView.height())
+            # Keep the frame's aspect ratio: the pixel-to-micron conversions
+            # (measurement, double click, scale bar) assume a uniform scale.
+            img = self.img.scaled(self.camView.size(), Qt.AspectRatioMode.KeepAspectRatio)
             painter = QPainter(pix)
             painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform, True)
             pointx = int(np.round(np.fabs(self.camView.width() - img.width())/2))
@@ -1228,16 +1223,17 @@ class MainWindow(FormUI, WindowUI):
             self.fscaleOverlay.setPixmap(pix)
 
     def CalcCalibrationScale(self):
-        if self.camOpen:
-            size = self.camThread.cam.ccdSize[0]/(self.lensmagSpin.value()*self.zoomSpin.value())
-            scale = self.camThread.cam.maxW/size
-            magic = 1.52
-            self.microcalSpin.setValue(scale*magic)
-        else:
-            size = 12986/(self.lensmagSpin.value()*self.zoomSpin.value())
-            scale = 2448/size
-            magic = 1.52
-            self.microcalSpin.setValue(scale*magic)
+        """
+        Pixels per micron = K * objective * zoom, scaled by the capture width
+        (K is given for 1280 px). K comes from config.ini [calibration]; see
+        README, "Scale calibration".
+        """
+        k = self.config.getfloat("calibration", "px_per_um_per_mag", fallback=0.1498)
+        width = CALIBRATION_WIDTH
+        if self.camOpen and self.camThread is not None and self.camThread.cam.frameW > 0:
+            width = self.camThread.cam.frameW
+        pxPerUm = k*self.lensmagSpin.value()*self.zoomSpin.value()*width/CALIBRATION_WIDTH
+        self.microcalSpin.setValue(pxPerUm)
         self.DrawFixedScale()
 
     def CalcMicrons(self):

@@ -26,10 +26,6 @@ class USBCam:
     maxH = 960
     frameW = maxW
     frameH = maxH
-    # TODO: placeholder copied from PAXCam's sensor - this camera's real chip
-    # size (in um) is unknown and needs to be measured/calibrated. Until then,
-    # the on-screen micron scale (CalcCalibrationScale) will be wrong.
-    ccdSize = [12986, 10867]
 
     def __init__(self, usbID=0):
         self.cam = cv2.VideoCapture(usbID)
