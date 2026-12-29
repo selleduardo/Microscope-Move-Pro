@@ -1,0 +1,168 @@
+# Roteiro de testes no laboratório — Microscope-Move-Pro
+
+O que precisa de hardware para ser validado: Corvus, câmera e calibração. Os
+testes automatizados (`python -m pytest tests`) usam uma Corvus e uma câmera
+simuladas. Eles só verificam a lógica do programa, não os aparelhos.
+
+Para cada item, preencha a data, o resultado (**OK** / **Falhou** / **N/A**) e as
+observações. Uma falha não precisa ser resolvida na hora: anote o que aconteceu
+e, se houver, o conteúdo de `errors.log`. As tabelas são a base da seção de
+validação do relatório técnico.
+
+## Resumo
+
+| Item | Assunto | Data | Resultado |
+|---|---|---|---|
+| L0 | Registro do ambiente | | Pendente |
+| L1 | Conexão e configuração | | Pendente |
+| L2 | Homing | | Pendente |
+| L3 | Movimentos | | Pendente |
+| L4 | Jog contínuo | | Pendente |
+| L5 | Parada de emergência | | Pendente |
+| L6 | Calibração µm/pixel | | Pendente |
+| L7 | Câmera e imagem | | Pendente |
+| L8 | Regressão da interface | | Pendente |
+
+## L0 — Registro do ambiente
+
+| Dado | Valor |
+|---|---|
+| Data / operador | |
+| Commit do programa (`git rev-parse --short HEAD`) | |
+| Windows (versão) | |
+| Python (`python --version`) | |
+| Pacotes (`pip freeze > requirements-tested.txt`) | arquivo gerado? |
+| Firmware da Corvus (comando `version`) | |
+| Modelo da Corvus (comando `identify`) | |
+| Porta COM | |
+| Câmera (modelo, resolução capturada) | |
+| Objetivas disponíveis | |
+| Padrão de calibração (régua micrométrica: divisão em µm) | |
+
+Para ler o firmware e o estado de calibração sem abrir a interface (troque
+`COM5` pela porta):
+
+```
+python -c "import pystages; c = pystages.Corvus('COM5'); print('version', c.send_receive('version')); print('identify', c.send_receive('identify')); print('getcaldone', [c.send_receive(f'{a} getcaldone') for a in (1, 2, 3)]); c.serial.close()"
+```
+
+`getcaldone` exige firmware 4.42 ou mais novo. O programa usa esse comando para
+saber se o homing já foi feito.
+
+## L1 — Conexão e configuração
+
+| # | Passo | Esperado | Resultado / observações |
+|---|---|---|---|
+| 1.1 | Primeira execução sem `config.ini` | Arquivo criado com os valores padrão | |
+| 1.2 | Porta correta no `config.ini` | Barra de status "Corvus: COMx"; LEDs verdes (ou amarelos, pedindo homing) | |
+| 1.3 | Porta errada no `config.ini` | Aviso "Corvus not connected" com a porta e o erro; LEDs vermelhos; o programa continua aberto | |
+| 1.4 | Corvus desligada ou cabo solto ao abrir | Mesmo aviso de 1.3 | |
+| 1.5 | Fechar o programa e abrir de novo | Conecta de novo (a porta foi liberada) | |
+
+## L2 — Homing
+
+**Antes:** afaste a objetiva de tudo. O homing leva os três eixos, inclusive o Z,
+**aos dois fins de curso** (`cal` e depois `rm`).
+
+| # | Passo | Esperado | Resultado / observações |
+|---|---|---|---|
+| 2.1 | Ligar a Corvus sem homing e abrir o programa | Diálogo de homing com OK/Cancelar | |
+| 2.2 | Cancelar | Nada se move; LEDs amarelos; botões de movimento sem efeito | |
+| 2.3 | File → Home stage → OK | Os eixos vão aos fins de curso; anote o sentido de cada eixo e a duração | |
+| 2.4 | Fim do homing | LEDs verdes; posições na interface (anote X, Y e Z: se o `rm` termina no fim do curso, esse é o curso de cada eixo) | |
+| 2.5 | O texto do diálogo descreve o que aconteceu? | Sim. Se não, anote o que corrigir | |
+| 2.6 | O homing cabe em `homingTimeout` (300 s)? | Sim; anote o tempo real | |
+
+**Ajustes a partir do L2:**
+- `posLimit` (hoje 25 mm, igual para os três eixos). Se os cursos forem
+  diferentes, anote os três valores.
+- `homingTimeout`.
+
+Os dois ficam em `src/hardware/CorvusStage.py`.
+
+## L3 — Movimentos
+
+| # | Passo | Esperado | Resultado / observações |
+|---|---|---|---|
+| 3.1 | Setas X/Y/Z com passo de 0,1 mm, nos dois sentidos | Cada eixo anda 0,1 mm (leitura na interface); anote o sentido do movimento **na imagem** | |
+| 3.2 | Clicar duas vezes rápido na mesma seta | O segundo clique é ignorado ("Stage is still moving") | |
+| 3.3 | Digitar uma posição em X e dar Enter | Vai à posição; Y e Z não mudam | |
+| 3.4 | Go To numa posição salva (diferente nos 3 eixos) | **Os três eixos** chegam ao alvo (pela leitura do código e do manual, na versão anterior cada comando desfazia o anterior; não foi visto no hardware) | |
+| 3.5 | Duplo clique num detalhe fora do centro | O detalhe vai para o centro da imagem; anote o erro em px | |
+| 3.6 | Duplo clique com Flip H/V ligados | Anotar o comportamento (limitação conhecida: o duplo clique supõe imagem sem espelhamento) | |
+| 3.7 | Pedir posição acima do limite e abaixo de 0 | O movimento para no limite (0 ou `posLimit`) | |
+| 3.8 | Mexer o joystick da Corvus e depois digitar só o Z | X e Y ficam onde o joystick deixou | |
+
+## L4 — Jog contínuo
+
+| # | Passo | Esperado | Resultado / observações |
+|---|---|---|---|
+| 4.1 | Arrastar com o botão direito: perto e longe do centro | Mais longe = mais rápido; para ao soltar | |
+| 4.2 | Velocity Multiplier no mínimo e no máximo | A velocidade muda | |
+| 4.3 | Slider do Z para cima e para baixo; soltar | Mexe o Z e para ao soltar (antes, mexer o slider fechava o programa) | |
+| 4.4 | O movimento é contínuo ou aos solavancos? | Anotar (o programa manda um passo de 0,1 s por vez e espera o anterior terminar) | |
+| 4.5 | Depois do jog, um passo de 1 mm com a seta | Mesma velocidade de antes do jog (a velocidade é restaurada) | |
+| 4.6 | Velocidades máximas (0,4 mm/s XY, 0,16 mm/s Z) | Adequadas? Anote os valores desejados (`maxXYVel`, `maxZVel`) | |
+
+## L5 — Parada de emergência
+
+Ela manda Ctrl-C, que passa à frente da fila de comandos da Corvus, e depois
+`abort`.
+
+| # | Passo | Esperado | Resultado / observações |
+|---|---|---|---|
+| 5.1 | Movimento longo (ex.: X de 0 a 20 mm) e botão vermelho no meio | Para na hora; anote quanto andou depois do clique | |
+| 5.2 | O mesmo com a tecla Esc | Igual a 5.1 | |
+| 5.3 | Durante o jog com o slider do Z (Esc) | Para | |
+| 5.4 | Depois da parada: novo movimento | Funciona normalmente | |
+| 5.5 | Cabo USB solto e botão vermelho | Aviso "Stop failed" | |
+| 5.6 | (Só se for seguro) parada durante o homing | Aviso "Homing interrupted"; é preciso refazer o homing (o manual diz que os limites mudam) | |
+
+## L6 — Calibração µm/pixel
+
+Siga o procedimento do README ("Scale calibration"). Fórmula:
+K = N / (L × objetiva × zoom), com a captura a 1280 px de largura.
+
+| Objetiva | Zoom | L (µm) | N (px) | K calculado | Observações |
+|---|---|---|---|---|---|
+| | | | | | |
+| | | | | | |
+| | | | | | |
+
+- K adotado (gravado em `config.ini`): ______
+- Verificação com outra objetiva ou zoom: comprimento conhecido ____ µm,
+  medido ____ µm, erro ____ %.
+- Verificação pelo deslocamento da Corvus: X andou 0,100 mm, o detalhe andou
+  ____ px, ou seja ____ µm pela escala (erro ____ %).
+- Guardar as imagens (Save Image → All) com a régua medida, para o relatório.
+
+## L7 — Câmera e imagem
+
+| # | Passo | Esperado | Resultado / observações |
+|---|---|---|---|
+| 7.1 | Start → Stop → Start | A imagem volta; a Corvus continua conectada | |
+| 7.2 | Câmera desconectada → Start | Aviso "Camera not found"; o programa continua; fecha normalmente | |
+| 7.3 | Índice errado no `config.ini` (ex.: webcam do notebook no 0) | Abre a câmera errada ou mostra o aviso; corrigir o índice resolve | |
+| 7.4 | FPS na barra de status | Anote o valor | |
+| 7.5 | Exposure e Gain | Têm efeito? Anote as faixas úteis | |
+| 7.6 | Redimensionar a janela | A imagem não fica esticada; a barra de escala e a medida continuam certas | |
+
+## L8 — Regressão da interface
+
+| # | Passo | Esperado | Resultado / observações |
+|---|---|---|---|
+| 8.1 | Measurement → Draw e arrastar | Linha com o valor em µm (antes não funcionava) | |
+| 8.2 | Marcadores: círculo, triângulo, quadrado, estrela, texto | Desenhados no ponto clicado | |
+| 8.3 | Save/Load de medida e de marcador | O PNG salvo volta a aparecer | |
+| 8.4 | Save Image → Clean e → All | Clean na resolução da câmera; All com as sobreposições, no tamanho da tela | |
+| 8.5 | Salvar, ir para e apagar posições | `positions.txt` atualizado | |
+| 8.6 | Help → Guide | Mostra o guia rápido | |
+| 8.7 | Fechar a janela | O processo termina (conferir no Gerenciador de Tarefas) | |
+| 8.8 | Algum erro inesperado? | Se houve, anexar o `errors.log` | |
+
+## Depois dos testes
+
+1. Gravar as versões usadas: `pip freeze > requirements-tested.txt` (commitar).
+2. Ajustar `posLimit`, as velocidades e o `homingTimeout` em `CorvusStage.py`,
+   e o K em `config.ini`. Registrar no README os valores e a data.
+3. Passar os resultados para o relatório técnico (validação e limitações).

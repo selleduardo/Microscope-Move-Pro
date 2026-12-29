@@ -1,29 +1,223 @@
 # Microscope-Move-Pro
 
-Python application to control a microscope via a Corvus motorized stage, and capture its image via standard USB cv-compatible camera.
+Python application to control a microscope through a Corvus eco XYZ
+motorized stage controller and show its image from a standard USB (UVC)
+camera read through OpenCV. It measures distances on the image, places markers,
+draws a scale bar, saves images and stores stage positions.
 
-## Running (development)
+> **Status:** the program runs, but the parts that depend on the hardware have
+> not all been validated yet. See [Known limitations](#known-limitations) and
+> the lab test checklist in `docs/TESTES_LABORATORIO.md`. In particular, the
+> **image scale (µm/pixel) is provisional** until it is calibrated.
 
-With dependencies installed (`pip install -r requirements.txt`):
+## Requirements
+
+- Windows 10/11 (the lab PC); Linux also works for development.
+- Python 3.11 or newer.
+- Corvus controller connected by USB (or RS-232). The Corvus eco USB port is an
+  FTDI USB-to-serial converter. Windows needs the FTDI **VCP** (virtual COM
+  port) driver; it usually installs automatically, otherwise get it from
+  ftdichip.com. The link runs at 57600 baud (set by `pystages`).
+- A USB camera that Windows sees as a regular webcam (UVC).
+- Python packages: `requirements.txt` (PyQt6, numpy, opencv-python, pystages).
+
+## Installation (Windows lab PC)
+
+1. Install Python from python.org and tick "Add python.exe to PATH".
+2. Get the code (git clone, or copy the folder) and open a terminal in it.
+3. Create a virtual environment and install the dependencies:
+
+   ```
+   python -m venv .venv
+   .venv\Scripts\activate
+   pip install -r requirements.txt
+   ```
+
+4. Find the Corvus COM port: Device Manager → "Ports (COM & LPT)" →
+   "USB Serial Port (COMx)". Unplug and plug the cable to see which one it is.
+5. Run the program once (see below). It creates `config.ini` in the program
+   folder; put the COM port there and restart.
+
+## Configuration: `config.ini`
+
+Created with defaults on the first run, next to `README.md`. It is local to
+each PC and is not stored in git.
+
+| Section / key | Default | Meaning |
+|---|---|---|
+| `[corvus] port` | `COM5` | Serial port of the controller (`/dev/ttyUSB0` on Linux). |
+| `[camera] index` | `0` | OpenCV camera index. If a built-in webcam takes 0, try 1. |
+| `[calibration] px_per_um_per_mag` | `0.1498` | Scale constant K, see [Scale calibration](#scale-calibration). **Provisional.** |
+
+Travel limit and jog speeds are constants at the top of
+`src/hardware/CorvusStage.py` (`posLimit` = 25 mm, `maxXYVel` = 0.4 mm/s,
+`maxZVel` = 0.16 mm/s, `homingTimeout` = 300 s). They still have to be checked
+against the real stage.
+
+## Running
 
 ```
-python src/main.py
+.venv\Scripts\activate
+python src\main.py
 ```
 
-Can be launched from any working directory; icons and `positions.txt` are resolved relative to the repository itself, not the current directory.
+It can be started from any folder: icons, `config.ini` and `positions.txt`
+are found relative to the program folder.
+
+## Using the program
+
+### Start-up and homing
+
+At start the program connects to the Corvus. If it cannot, it says which port
+it tried and why. The stage controls then stay disabled (red LEDs) until the
+program is restarted with the right port.
+
+If the controller does not report the axes as homed, a dialog asks to home the
+stage. **Homing moves all three axes (X, Y and Z) to both ends of their
+travel** (limit switches `cal` and `rm`). Before pressing OK, make sure the
+objective cannot touch the sample or the stage anywhere along that travel.
+Cancel leaves the stage still and the controls disabled (yellow LEDs). Use
+**File → Home stage…** to home later. LEDs: green = ready, yellow =
+moving/not homed, red = not connected or homing failed.
+
+### Camera
+
+**Start Capture** opens the camera and shows the live image. **Stop Capture**
+closes the camera; the stage stays connected. Exposure and gain sliders act on
+the camera driver (their effect depends on the camera). Flip H / Flip V
+mirror the displayed image only.
+
+### Moving the stage
+
+- **Arrow buttons** (`Y ↑`, `← X`, `X →`, `Y ↓`, `Z Up`, `Z Down`): one step of
+  the size in the step boxes next to them (mm).
+- **X/Y/Z Pos. (mm)** boxes: type a position and press Enter to go there.
+- **Double click** on the image: moves the stage so that the clicked point goes
+  to the centre of the image (uses the calibration scale).
+- **Right button drag** on the image: continuous movement (jog). The cursor
+  jumps to the centre; the further you drag, the faster it moves. Release to
+  stop.
+- **Z slider**: continuous Z movement; the further from the middle, the faster.
+  Release to stop.
+- **Velocity Multiplier** dial: scales the jog speed (exponential, about 1% to
+  100% of the maximum jog speed).
+- **Saved positions**: type a name in the box and press Enter to store the
+  current position; **Go To** and **Delete** act on the selected one. The
+  first three (0, 12.5 and 25 mm) cannot be deleted. Positions are stored in
+  `positions.txt`.
+
+Only one movement runs at a time: a command given while the stage is still
+moving is ignored, and the status bar says so.
+
+### Stopping
+
+The **red button** or the **Esc** key stops all axes immediately. It sends
+Ctrl-C to the controller, which bypasses the controller's command queue, and
+then `abort`. It is a software stop: keep the controller's own stop/power switch
+within reach. If the stop is pressed during homing, the controller takes the
+current positions as the axis limits, so home the stage again afterwards.
+
+### Measuring and marking
+
+- **Lens Magnification** and **Zoom** set the scale
+  (**Calibration Scale**, pixels/µm), see below.
+- **Measurement → Draw**, then drag with the left button on the image: draws
+  the line and shows its length in pixels and µm. **Clear** erases it;
+  **Save/Load** store the drawing as a transparent PNG.
+- **Markers**: choose the shape (or Text), size and **Place**, then click on
+  the image.
+- **Show fixed scale in image**: draws a scale bar with the date.
+- **Save Image → Clean** saves the camera frame at the camera resolution,
+  without drawings. **All** saves what is on screen (image, scale bar,
+  measurements and markers) at the size of the view.
+
+### Errors
+
+If an action fails unexpectedly, the program shows the error and keeps running.
+The details go to `errors.log` in the program folder. Please send that file
+with any problem report.
+
+## Scale calibration
+
+The scale is `pixels/µm = K × objective magnification × zoom`, for images
+captured 1280 px wide (it is adjusted automatically for other widths). The
+current K = 0.1498 comes from the formula of the old camera and **has not been
+measured for this camera**. To calibrate:
+
+1. Put a stage micrometer (calibration slide) under the objective and focus.
+2. Set **Lens Magnification** and **Zoom** to the real values.
+3. Use **Measurement → Draw** along a known length L (µm) of the slide, as long
+   as possible, and read the **Pixels** value N.
+4. K = N / (L × magnification × zoom). Write it in `config.ini`
+   (`px_per_um_per_mag`) and restart.
+5. Check with another objective/zoom: measure a known length and compare. If
+   the error is above what you accept, note it per objective.
+
+Without a calibration slide, the stage can be the reference. Move X by a known
+distance (for example 0.1 mm with the arrow button) and measure how many
+pixels a feature of the sample moved. That checks the scale and the direction
+of the axes on the image together. Record the values used in
+`docs/TESTES_LABORATORIO.md`.
+
+## Tests
+
+Automated tests use a simulated Corvus and camera, so they need no hardware.
+They check the program logic, not the devices:
+
+```
+pip install -r requirements-dev.txt
+python -m pytest tests
+```
+
+`scripts/testCorvus.py` only opens the connection to a real controller.
+
+## Known limitations
+
+- Scale calibration (K) is provisional until measured (see above).
+- Travel limit (25 mm), jog speeds and homing timeout are not yet checked on the
+  real stage.
+- Moves are sent without waiting and one at a time, and the stop uses Ctrl-C.
+  This follows the Corvus manual but still has to be confirmed on the
+  controller (see the lab checklist).
+- Double click assumes the camera axes are aligned with the stage axes and the
+  image is not flipped.
+- Exposure and gain ranges are mapped to generic OpenCV values; their effect
+  depends on the camera driver.
+- **All** (Save Image) is saved at screen size, not camera resolution.
+
+## Troubleshooting
+
+| Problem | What to check |
+|---|---|
+| "Corvus not connected" | Controller on, cable plugged, port in `config.ini` matches Device Manager, no other program (e.g. a terminal) using the port. |
+| "Camera not found" | Cable, other programs using the camera, `[camera] index` in `config.ini`. |
+| Stage does not move, LEDs yellow | Stage not homed: File → Home stage. |
+| "Stage is still moving; command ignored" | Wait until the LEDs are green. |
+| Wrong µm values | Lens Magnification/Zoom set correctly? K calibrated? |
 
 ## Structure
 
 ```
 src/
-  main.py            # entry point
-  gui/                # MainWindow.py + MainWindow_UI.ui
-  hardware/           # CorvusStage.py, USBCam.py
+  main.py            # entry point (+ error handler)
+  config.py          # config.ini handling
+  gui/               # MainWindow.py + MainWindow_UI.ui
+  hardware/          # CorvusStage.py (pystages wrapper), USBCam.py (OpenCV)
 resources/
-  icons/               # UI icons (LEDs, window icon, buttons)
-  images/              # About-dialog images
+  icons/             # UI icons (LEDs, window icon, buttons)
+  images/            # About-dialog images
 scripts/
-  testCorvus.py        # manual test for the Corvus stage driver
-legacy/                # superseded modules (Newport motors, PAXCam, IngaasCam, old MainWindow) kept for reference
-positions.txt          # saved stage positions, generated on first run (git-ignored)
+  testCorvus.py      # manual connection test for a real Corvus
+tests/               # automated tests (fake Corvus and camera)
+docs/
+  TESTES_LABORATORIO.md  # lab test checklist (hardware validation)
+legacy/              # superseded modules (Newport motors, PAXCam, IngaasCam, old MainWindow) kept for reference
+config.ini           # local settings, created on first run (git-ignored)
+positions.txt        # saved stage positions, created on first run (git-ignored)
+errors.log           # error details, if any (git-ignored)
 ```
+
+## Authorship
+
+Original program by Paulo Jarschel (2020). Adapted to the Corvus stage and USB
+camera by Eduardo Sell Gonçalves (2026). The license has not been defined yet.

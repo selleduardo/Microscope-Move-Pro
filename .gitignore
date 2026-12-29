@@ -24,3 +24,9 @@ positions.txt
 
 # Portable Python bundled for Windows deployment, see README
 python-embed/
+
+# Error log written by src/main.py
+errors.log
+
+# Local settings (serial port, camera index, calibration), created on first run
+config.ini

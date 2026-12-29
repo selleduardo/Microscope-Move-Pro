@@ -21,14 +21,11 @@ class USBCam:
     whiteBalance = 4000 #Kelvin, value validated in the notebooks
     cam = None
     camOK = False
+    lastReadOK = False
     maxW = 1280
     maxH = 960
     frameW = maxW
     frameH = maxH
-    # TODO: placeholder copied from PAXCam's sensor - this camera's real chip
-    # size (in um) is unknown and needs to be measured/calibrated. Until then,
-    # the on-screen micron scale (CalcCalibrationScale) will be wrong.
-    ccdSize = [12986, 10867]
 
     def __init__(self, usbID=0):
         self.cam = cv2.VideoCapture(usbID)
@@ -44,8 +41,8 @@ class USBCam:
         self.Close()
 
     def Close(self):
-        self.cam.release()
-        cv2.destroyAllWindows()
+        if self.cam is not None:
+            self.cam.release()
 
     def TestCam(self):
         fOK, _ = self.cam.read()
@@ -54,8 +51,10 @@ class USBCam:
 
     def GetFrameMatrix(self, scale=1):
         fOK, frame = self.cam.read()
+        self.lastReadOK = bool(fOK)
         if not fOK:
-            frame = np.zeros([int(np.round(self.frameH*scale)), int(np.round(self.frameW*scale)), 3])
+            # black 8-bit BGR frame, the same layout GetQImage expects from the camera
+            frame = np.zeros([max(1, int(np.round(self.frameH*scale))), max(1, int(np.round(self.frameW*scale))), 3], dtype=np.uint8)
         return frame
 
     def GetQImage(self, scale=1):

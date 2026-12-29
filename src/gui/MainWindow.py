@@ -14,24 +14,17 @@ Edited on Fri Aug 28 2026
 import sys, time, os.path, datetime
 from pathlib import Path
 import numpy as np
-from threading import Timer, Thread, Lock
+from threading import Thread, Lock
 from PyQt6 import uic
-from PyQt6.QtCore import Qt, QCoreApplication, QTimer, QPoint, QRectF, QDir
+from PyQt6.QtCore import Qt, QTimer, QPoint, QRectF, QDir
 from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox, QLabel, QColorDialog
-from PyQt6.QtGui import QIcon, QPixmap, QImage, QColor, QCursor, QTransform, QPainter, QBrush, QPolygon, QFont, QTextOption
+from PyQt6.QtGui import QIcon, QPixmap, QImage, QColor, QCursor, QTransform, QPainter, QBrush, QPolygon, QFont, QTextOption, QAction, QKeySequence, QShortcut
 
-# from hardware import PAXCam
-# from hardware import IngaasCam
 from hardware import USBCam
 
 from hardware import CorvusStage
 
-ilmd_available = False
-try:
-    import importlib.metadata
-    ilmd_available = True
-except:
-    pass
+from config import CONFIG_FILE, load_config
 
 # Paths are resolved relative to this file so the app works regardless of
 # the current working directory it's launched from.
@@ -40,6 +33,7 @@ BASE_DIR = GUI_DIR.parent.parent
 ICONS_DIR = BASE_DIR / "resources" / "icons"
 IMAGES_DIR = BASE_DIR / "resources" / "images"
 POSITIONS_FILE = BASE_DIR / "positions.txt"
+CALIBRATION_WIDTH = 1280  # px, capture width that config.ini's px_per_um_per_mag refers to
 
 FormUI, WindowUI = uic.loadUiType(str(GUI_DIR / "MainWindow_UI.ui"))
 
@@ -62,30 +56,23 @@ class ImageAcquisition:
         self.fps = 0
         self.framecount = 0
 
-    def OpenCam(self, camid):
-        # if camid == "USBCam":
-        #     self.cam = USBCam.USBCam(0)
-        # elif camid == "PAXCam":
-        #     self.cam = PAXCam.PAXCam(0)
-        # elif camid == "IngaasCam":
-        #     self.cam = IngaasCam.IngaasCam(0)
-        # elif camid == "IngaasCamHG":
-        #     self.cam = IngaasCam.IngaasCam(1)
-        self.cam = USBCam.USBCam(0)
-
-        if self.cam.camOK:
-            self.camOpen = True
-
+    def OpenCam(self, index=0):
+        self.cam = USBCam.USBCam(index)
+        self.camOpen = bool(self.cam.camOK)
         return self.camOpen
 
     def CloseCam(self):
-        self.cam.Close()
+        if self.cam is not None:
+            self.cam.Close()
+            self.cam = None
+        self.camOpen = False
 
     def start(self):
         if self.started :
-            return None
+            return self
         self.started = True
-        self.thread = Thread(target=self.update, args=())
+        # daemon: a stuck camera read must never keep the process alive on exit
+        self.thread = Thread(target=self.update, args=(), daemon=True)
         self.t0 = time.time()
         self.framecount = 0
         self.thread.start()
@@ -97,9 +84,11 @@ class ImageAcquisition:
             
             if self.camOpen:
                 self.img = self.cam.GetQImage()
+                readOK = self.cam.lastReadOK
             else:
                 self.img = QImage(640, 480, QImage.Format.Format_RGB32)
                 self.img.fill(Qt.GlobalColor.black)
+                readOK = False
             
             self.framecount += 1
             if self.framecount >= self.fpsframes:
@@ -109,6 +98,8 @@ class ImageAcquisition:
                 self.t0 = time.time()
 
             self.read_lock.release()
+            if not readOK:
+                time.sleep(0.05)  # no frame available: do not spin at 100% CPU
 
     def get(self):
         # self.read_lock.acquire()
@@ -119,8 +110,8 @@ class ImageAcquisition:
 
     def stop(self) :
         self.started = False
-        if self.thread.is_alive():
-            self.thread.join()
+        if self.thread is not None and self.thread.is_alive():
+            self.thread.join(timeout=2)
 
     def __exit__(self, exc_type, exc_value, traceback) :
         self.stop()
@@ -142,11 +133,12 @@ class MainWindow(FormUI, WindowUI):
     #motors stuff
     posdb = []
     motors = None
+    homing = False
+    absMoveTimer = None
     getposTimer = None
     getposBusy = False
     getcontposBusy = False
-    movXTimer = None
-    movYTimer = None
+    movXYTimer = None
     movZTimer = None
     getcontposTimer = None
     mouseBusy = False
@@ -165,24 +157,27 @@ class MainWindow(FormUI, WindowUI):
 
     def __init__(self):
         super(MainWindow, self).__init__()
+        self.config = load_config()
+        self.pendingAxes = set()
+        self.posdb = []
         self.setupUi(self)
         self.LoadSavedPos()
         self.setupOtherUi()
         self.SetupActions()
+        self.CalcCalibrationScale()
         self.show()
         self.setWindowIcon(QIcon(str(ICONS_DIR / "micro.ico")))
 
-        #self.delayedInit = Timer(0.1, self.InitializeDevices)
-        #self.delayedInit.start()
         self.InitializeDevices()
 
     def OnWindowResize(self, event):
-        Timer(0.1, self.FixOverlays).start()
-        Timer(0.2, self.DrawFixedScale).start()
+        # QTimer (not threading.Timer): widgets may only be touched from the GUI thread
+        QTimer.singleShot(100, self.FixOverlays)
+        QTimer.singleShot(200, self.DrawFixedScale)
         if self.camOpen and not self.capTimer.isActive():
             pix = QPixmap(self.camView.width(), self.camView.height())
             pix.fill(Qt.GlobalColor.black)
-            img = self.img.scaled(self.camView.size(), Qt.KeepAspectRatio)
+            img = self.img.scaled(self.camView.size(), Qt.AspectRatioMode.KeepAspectRatio)
             painter = QPainter(pix)
             painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform, True)
             pointx = int(np.round(np.fabs(self.camView.width() - img.width())/2))
@@ -229,7 +224,12 @@ class MainWindow(FormUI, WindowUI):
         self.drawColor = QColor(0, 255, 0, 255)
         self.drawcolorBut.setStyleSheet(f"background-color: rgb({self.drawColor.red()}, {self.drawColor.green()}, {self.drawColor.blue()})")
 
-        self.statusbar.showMessage(f"FPS: {self.fps:.2f} (Camera closed)")
+        self.stageLabel = QLabel("Corvus: -")
+        self.fpsLabel = QLabel("FPS: - (camera closed)")
+        self.statusbar.addPermanentWidget(self.stageLabel)
+        self.statusbar.addPermanentWidget(self.fpsLabel)
+
+        self.emergBut.setToolTip("Stop all axes (Esc)")
 
     def FixOverlays(self):
         self.fscaleOverlay.move(0, 0)
@@ -322,116 +322,177 @@ class MainWindow(FormUI, WindowUI):
         self.getcontposTimer = QTimer()
         self.getcontposTimer.timeout.connect(self.UpdateMotorsContPos)
         self.getcontposTimer.setInterval(100)
-        self.movXTimer = QTimer()
-        self.movXTimer.timeout.connect(self.MoveXCont)
-        self.movXTimer.setInterval(500)
-        self.movYTimer = QTimer()
-        self.movYTimer.timeout.connect(self.MoveYCont)
-        self.movYTimer.setInterval(500)
+        # X and Y jog share one timer: the Corvus takes one move at a time, so
+        # separate X and Y steps would block each other.
+        self.movXYTimer = QTimer()
+        self.movXYTimer.timeout.connect(self.MoveXYCont)
+        self.movXYTimer.setInterval(500)
         self.movZTimer = QTimer()
         self.movZTimer.timeout.connect(self.MoveZCont)
         self.movZTimer.setInterval(500)
+        # Spin box changes are collected and sent as one 3-axis move (the
+        # double click changes X and Y, a saved position changes X, Y and Z).
+        self.absMoveTimer = QTimer()
+        self.absMoveTimer.setSingleShot(True)
+        self.absMoveTimer.setInterval(0)
+        self.absMoveTimer.timeout.connect(self.DoAbsoluteMove)
+
+        self.stopShortcut = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
+        self.stopShortcut.activated.connect(self.StopAllMov)
 
         #Menu bar
+        self.actionHome = QAction("&Home stage...", self)
+        self.menuFile.insertAction(self.action_Reserved, self.actionHome)
+        self.actionHome.triggered.connect(self.HomeStage)
         self.action_Reserved.triggered.connect(self.ShowReserved)
+        self.action_Reserved.setVisible(False)  # placeholder menu entry, nothing behind it yet
         self.actionGuide.triggered.connect(self.ShowGuide)
         self.actionAbout_Qt.triggered.connect(self.AboutQt)
         self.actionAbout_Python.triggered.connect(self.AboutPython)
         self.actionAbout.triggered.connect(self.About)
         self.actionExit.triggered.connect(self.Exit)
 
-    def InitializeDevices(self):
-        self.motors = CorvusStage.Corvus()
-        homing = False
-        time.sleep(0.2)
-        if self.motors.xOK:
-            self.xOK.setPixmap(QPixmap(str(ICONS_DIR / "led_green.png")))
-            self.xPosSpin.setValue(self.motors.xPOS)
-        elif self.motors.xhoming:
-            self.xOK.setPixmap(QPixmap(str(ICONS_DIR / "led_yellow.png")))
-            homing = True
-        if self.motors.yOK:
-            self.yOK.setPixmap(QPixmap(str(ICONS_DIR / "led_green.png")))
-            self.yPosSpin.setValue(self.motors.yPOS)
-        elif self.motors.yhoming:
-            self.yOK.setPixmap(QPixmap(str(ICONS_DIR / "led_yellow.png")))
-            homing = True
-        if self.motors.zOK:
-            self.zOK.setPixmap(QPixmap(str(ICONS_DIR / "led_green.png")))
-            self.zPosSpin.setValue(self.motors.zPOS)
-        elif self.motors.zhoming:
-            self.zOK.setPixmap(QPixmap(str(ICONS_DIR / "led_yellow.png")))
-            homing = True
+    def SetStageLeds(self, color):
+        pix = QPixmap(str(ICONS_DIR / f"led_{color}.png"))
+        for led in (self.xOK, self.yOK, self.zOK):
+            led.setPixmap(pix)
 
-        if homing:
-            time.sleep(0.5)
-            box = QMessageBox()
-            box.setIcon(QMessageBox.Icon.Warning)
-            box.setText("One or more motors need homing. Before continuing, please confirm that the microscope " +
-                        "lens is very far from any object. Since in the homing process the whole tube will " +
-                        "move down considerably, this is VERY IMPORTANT!\n\n By clicking OK, you accept that " +
-                        "anything bad that might eventually happen is entirely your fault.")
-            box.setWindowTitle("Please be careful and patient")
-            box.exec()
-            self.motors.HomeAll()
-            self.getposTimer.start()
+    def SetPosSpins(self, x=None, y=None, z=None):
+        """Show positions without emitting valueChanged: OnX/Y/ZPosChanged would
+        otherwise send the stage back to an intermediate position while it moves."""
+        for spin, value in ((self.xPosSpin, x), (self.yPosSpin, y), (self.zPosSpin, z)):
+            if value is not None:
+                spin.blockSignals(True)
+                spin.setValue(value)
+                spin.blockSignals(False)
+
+    def InitializeDevices(self):
+        port = self.config.get("corvus", "port", fallback="COM5")
+        self.motors = CorvusStage.Corvus(port)
+        if not self.motors.connected:
+            self.SetStageLeds("red")
+            self.stageLabel.setText(f"Corvus: not connected ({port})")
+            QMessageBox.warning(self, "Corvus not connected",
+                                f"Could not connect to the Corvus controller on port {port}.\n\n"
+                                f"{self.motors.error}\n\n"
+                                "Check that the controller is on and the cable is connected, and that the "
+                                f"port is right in:\n{CONFIG_FILE}\n\n"
+                                "Then restart the program. The stage controls are disabled.")
+            return
+
+        self.stageLabel.setText(f"Corvus: {port}")
+        if self.motors.xOK and self.motors.yOK and self.motors.zOK:
+            self.SetStageLeds("green")
+            self.SetPosSpins(self.motors.xPOS, self.motors.yPOS, self.motors.zPOS)
+        else:
+            self.SetStageLeds("yellow")
+            self.HomeStage()
+
+    def HomeStage(self):
+        if self.homing:
+            return
+        if self.motors is None or not self.motors.connected:
+            QMessageBox.warning(self, "Corvus not connected",
+                                "The Corvus controller is not connected; homing is not possible.")
+            return
+
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("Stage homing")
+        # TODO(lab): confirm this description against the real homing moves.
+        box.setText("The stage must be homed before it can be moved.")
+        box.setInformativeText(
+            "During homing, all three axes (X, Y and Z) move to both ends of their travel "
+            "(limit switches 'cal' and 'rm').\n\n"
+            "Before continuing, make sure the objective cannot touch the sample or the stage "
+            "anywhere along the full travel of the three axes (move it away if needed), and "
+            "do not touch the stage while it moves.\n\n"
+            "OK starts homing; the red button or Esc stops it. Cancel keeps the stage still, and "
+            "the stage controls stay disabled until you choose File > Home stage.")
+        box.setStandardButtons(QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(QMessageBox.StandardButton.Cancel)
+        if box.exec() != QMessageBox.StandardButton.Ok:
+            self.SetStageLeds("yellow")
+            self.statusbar.showMessage("Stage not homed: stage controls disabled.", 10000)
+            return
+
+        self.homing = True
+        self.SetStageLeds("yellow")
+        self.statusbar.showMessage("Homing... (red button or Esc stops the stage)")
+        try:
+            ok, msg = self.motors.HomeAll(idle=QApplication.processEvents)
+        finally:
+            self.homing = False
+            self.statusbar.clearMessage()
+
+        if ok:
+            self.SetStageLeds("green")
+            self.SetPosSpins(self.motors.xPOS, self.motors.yPOS, self.motors.zPOS)
+        else:
+            self.SetStageLeds("red")
+            QMessageBox.critical(self, "Homing failed",
+                                 f"{msg}\n\nThe stage controls stay disabled. Check the stage, then "
+                                 "choose File > Home stage to try again.")
 
     def OpenCamera(self):
-        if self.usbRadio.isChecked():
-            self.camThread.OpenCam("USBCam")
-        # elif self.paxRadio.isChecked():
-        #     self.camThread.OpenCam("PAXCam")
-        # elif self.ingaasRadio.isChecked():
-        #     self.camThread.OpenCam("IngaasCam")
-        # elif self.ingaasHGRadio.isChecked():
-        #     self.camThread.OpenCam("IngaasCamHG")
-
-        if self.camThread.cam.camOK:
+        index = self.config.getint("camera", "index", fallback=0)
+        if self.camThread.OpenCam(index):
             self.camOpen = True
             self.camOK.setPixmap(QPixmap(str(ICONS_DIR / "led_green.png")))
             self.gainSlider.setValue(int(self.camThread.cam.GetGain()))
             self.exposureSlider.setValue(int(self.camThread.cam.GetExposure()))
             self.CalcCalibrationScale()
+            return True
+
+        self.camThread.CloseCam()
+        self.camOK.setPixmap(QPixmap(str(ICONS_DIR / "led_red.png")))
+        QMessageBox.warning(self, "Camera not found",
+                            f"Could not open camera index {index}.\n\n"
+                            "Check the USB cable and close other programs that use the camera. "
+                            f"If another camera (e.g. a built-in webcam) takes this index, change "
+                            f"[camera] index in:\n{CONFIG_FILE}")
+        return False
 
     def ChangeCam(self):
-        if self.camOpen:
+        if self.camThread is not None:
             recap = self.capTimer.isActive()
-            self.capTimer.stop()
-            self.camOpen = False
-            self.camOK.setPixmap(QPixmap(str(ICONS_DIR / "led_red.png")))
-            self.camThread.cam.Close()
-            time.sleep(0.2)
-            del self.camThread.cam
-            time.sleep(0.2)
-            self.OpenCamera()
-            if recap:
-                self.capTimer.start()
+            self.CloseCamera()
+            self.OnStartButClicked()
+            if not recap:
+                self.capTimer.stop()
 
-    def CloseDevices(self):
-        if self.camOpen:
+    def CloseCamera(self):
+        self.capTimer.stop()
+        if self.camThread is not None:
             self.camThread.stop()
             self.camThread.CloseCam()
-            self.camOpen = False
             self.camThread = None
-            self.statusbar.showMessage(f"FPS: {self.fps:.2f} (Camera closed)")
+        if self.camOpen:
+            self.camOpen = False
+            self.camOK.setPixmap(QPixmap(str(ICONS_DIR / "led_red.png")))
+        self.fpsLabel.setText("FPS: - (camera closed)")
+
+    def CloseDevices(self):
+        self.CloseCamera()
+        for timer in (self.getposTimer, self.getcontposTimer, self.movXYTimer, self.movZTimer, self.absMoveTimer):
+            timer.stop()
         if self.motors is not None:
             self.motors.Close()
-            
 
     def OnStartButClicked(self):
-        self.camThread = None
-        self.camThread = ImageAcquisition().start()
-
-        if not self.camOpen:
-            self.OpenCamera()
+        if self.camThread is None:
+            self.camThread = ImageAcquisition()
+            if not self.OpenCamera():
+                self.camThread = None
+                return
+            self.camThread.start()
 
         self.capTimer.start()
-        Timer(0.2, self.DrawFixedScale).start()
-
+        QTimer.singleShot(200, self.DrawFixedScale)
 
     def OnStopButClicked(self):
-        self.capTimer.stop()
-        self.CloseDevices()
+        # Stops the camera only; the Corvus stays connected until the program closes.
+        self.CloseCamera()
 
     def OnExpSliderChanged(self):
         if self.camOpen:
@@ -453,7 +514,9 @@ class MainWindow(FormUI, WindowUI):
             self.img = self.camThread.get()
             pix = QPixmap(self.camView.width(), self.camView.height())
             pix.fill(Qt.GlobalColor.black)
-            img = self.img.scaled(self.camView.width(), self.camView.height())
+            # Keep the frame's aspect ratio: the pixel-to-micron conversions
+            # (measurement, double click, scale bar) assume a uniform scale.
+            img = self.img.scaled(self.camView.size(), Qt.AspectRatioMode.KeepAspectRatio)
             painter = QPainter(pix)
             painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform, True)
             pointx = int(np.round(np.fabs(self.camView.width() - img.width())/2))
@@ -471,7 +534,7 @@ class MainWindow(FormUI, WindowUI):
             self.camView.setPixmap(pix)
             if self.fps != self.camThread.fps:
                 self.fps = self.camThread.fps
-                self.statusbar.showMessage(f"FPS: {self.fps:.2f}")
+                self.fpsLabel.setText(f"FPS: {self.fps:.2f}")
             self.videoBusy = False
 
     def SaveFrame(self):
@@ -569,79 +632,87 @@ class MainWindow(FormUI, WindowUI):
     def UpdateMotorsPos(self):
         if not self.getposBusy:
             self.getposBusy = True
-            self.motors.UpdatePositions()
-            xmov = self.motors.AxisMoving(1)
-            ymov = self.motors.AxisMoving(2)
-            zmov = self.motors.AxisMoving(3)
-            if xmov:
-                self.xPosSpin.setValue(self.motors.xPOS)
-            elif self.motors.xOK:
-                self.xOK.setPixmap(QPixmap(str(ICONS_DIR / "led_green.png")))
-            if ymov:
-                self.yPosSpin.setValue(self.motors.yPOS)
-            elif self.motors.yOK:
-                self.yOK.setPixmap(QPixmap(str(ICONS_DIR / "led_green.png")))
-            if zmov:
-                self.zPosSpin.setValue(self.motors.zPOS)
-            elif self.motors.zOK:
-                self.zOK.setPixmap(QPixmap(str(ICONS_DIR / "led_green.png")))
-            if not (xmov or ymov or zmov):
-                self.getposTimer.stop()
-            self.getposBusy = False
+            try:
+                # The Corvus reports a single "moving" state for the three axes.
+                # Read the position after the state, so the last update shows
+                # where the stage stopped.
+                moving = self.motors.AxisMoving(1)
+                self.motors.UpdatePositions()
+                self.SetPosSpins(self.motors.xPOS, self.motors.yPOS, self.motors.zPOS)
+                if not moving:
+                    for ok, led in ((self.motors.xOK, self.xOK), (self.motors.yOK, self.yOK), (self.motors.zOK, self.zOK)):
+                        if ok:
+                            led.setPixmap(QPixmap(str(ICONS_DIR / "led_green.png")))
+                    self.getposTimer.stop()
+            finally:
+                self.getposBusy = False
+
+    def StepMove(self, axis, delta, led):
+        ok, msg = self.motors.MoveRelative(axis, delta)
+        if ok:
+            led.setPixmap(QPixmap(str(ICONS_DIR / "led_yellow.png")))
+            self.getposTimer.start()
+        else:
+            self.statusbar.showMessage(msg, 5000)
 
     def MoveUp(self):
         if self.motors.yOK:
-            self.motors.MoveRelative(2, self.xyStepSpin.value())
-            self.yOK.setPixmap(QPixmap(str(ICONS_DIR / "led_yellow.png")))
-            self.getposTimer.start()
+            self.StepMove(2, self.xyStepSpin.value(), self.yOK)
 
     def MoveDown(self):
         if self.motors.yOK:
-            self.motors.MoveRelative(2, -self.xyStepSpin.value())
-            self.yOK.setPixmap(QPixmap(str(ICONS_DIR / "led_yellow.png")))
-            self.getposTimer.start()
+            self.StepMove(2, -self.xyStepSpin.value(), self.yOK)
 
     def MoveLeft(self):
         if self.motors.xOK:
-            self.motors.MoveRelative(1, -self.xyStepSpin.value())
-            self.xOK.setPixmap(QPixmap(str(ICONS_DIR / "led_yellow.png")))
-            self.getposTimer.start()
+            self.StepMove(1, -self.xyStepSpin.value(), self.xOK)
 
     def MoveRight(self):
         if self.motors.xOK:
-            self.motors.MoveRelative(1, self.xyStepSpin.value())
-            self.zOK.setPixmap(QPixmap(str(ICONS_DIR / "led_yellow.png")))
-            self.getposTimer.start()
+            self.StepMove(1, self.xyStepSpin.value(), self.xOK)
 
     def MoveZUp(self):
         if self.motors.zOK:
-            self.motors.MoveRelative(3, self.zStepSpin.value())
-            self.zOK.setPixmap(QPixmap(str(ICONS_DIR / "led_yellow.png")))
-            self.getposTimer.start()
+            self.StepMove(3, self.zStepSpin.value(), self.zOK)
 
     def MoveZDown(self):
         if self.motors.zOK:
-            self.motors.MoveRelative(3, -self.zStepSpin.value())
-            self.zOK.setPixmap(QPixmap(str(ICONS_DIR / "led_yellow.png")))
-            self.getposTimer.start()
+            self.StepMove(3, -self.zStepSpin.value(), self.zOK)
 
     def OnXPosChanged(self):
-        if self.motors.xOK:
-            self.motors.MoveAbsolute(1, self.xPosSpin.value())
-            self.xOK.setPixmap(QPixmap(str(ICONS_DIR / "led_yellow.png")))
-            self.getposTimer.start()
+        self.RequestAbsoluteMove(1)
 
     def OnYPosChanged(self):
-        if self.motors.yOK:
-            self.motors.MoveAbsolute(2, self.yPosSpin.value())
-            self.yOK.setPixmap(QPixmap(str(ICONS_DIR / "led_yellow.png")))
-            self.getposTimer.start()
+        self.RequestAbsoluteMove(2)
 
     def OnZPosChanged(self):
-        if self.motors.zOK:
-            self.motors.MoveAbsolute(3, self.zPosSpin.value())
-            self.zOK.setPixmap(QPixmap(str(ICONS_DIR / "led_yellow.png")))
-            self.getposTimer.start()
+        self.RequestAbsoluteMove(3)
+
+    def RequestAbsoluteMove(self, axis):
+        self.pendingAxes.add(axis)
+        self.absMoveTimer.start()
+
+    def DoAbsoluteMove(self):
+        axes, self.pendingAxes = self.pendingAxes, set()
+        m = self.motors
+        if m is None or not (m.xOK and m.yOK and m.zOK):
+            return
+        # Axes the user did not change keep their real position (it may have
+        # changed with the controller's joystick since the last update).
+        m.UpdatePositions()
+        target = [m.xPOS, m.yPOS, m.zPOS]
+        for axis, spin in ((1, self.xPosSpin), (2, self.yPosSpin), (3, self.zPosSpin)):
+            if axis in axes:
+                target[axis - 1] = spin.value()
+        ok, msg = m.MoveAbsoluteXYZ(*target)
+        if ok:
+            for axis, led in ((1, self.xOK), (2, self.yOK), (3, self.zOK)):
+                if axis in axes:
+                    led.setPixmap(QPixmap(str(ICONS_DIR / "led_yellow.png")))
+        else:
+            self.statusbar.showMessage(msg, 5000)
+        # Polling also puts the spin boxes back to the real position if the move was refused.
+        self.getposTimer.start()
 
     def SavePosition(self):
         if self.savedposCombo.currentText() == "":
@@ -706,74 +777,87 @@ class MainWindow(FormUI, WindowUI):
     def UpdateMotorsContPos(self):
         if not self.getcontposBusy:
             self.getcontposBusy = True
-            self.motors.UpdatePositions()
-            xmov = self.motors.AxisMoving(1)
-            ymov = self.motors.AxisMoving(2)
-            zmov = self.motors.AxisMoving(3)
-            if xmov and self.motors.xOK:
-                self.xPosSpin.setValue(self.motors.xPOS)
-                self.xOK.setPixmap(QPixmap(str(ICONS_DIR / "led_yellow.png")))
-            elif self.motors.xOK:
-                self.xOK.setPixmap(QPixmap(str(ICONS_DIR / "led_green.png")))
-            if ymov and self.motors.yOK:
-                self.yPosSpin.setValue(self.motors.yPOS)
-                self.yOK.setPixmap(QPixmap(str(ICONS_DIR / "led_yellow.png")))
-            elif self.motors.yOK:
-                self.yOK.setPixmap(QPixmap(str(ICONS_DIR / "led_green.png")))
-            if zmov and self.motors.zOK:
-                self.zPosSpin.setValue(self.motors.zPOS)
-                self.zOK.setPixmap(QPixmap(str(ICONS_DIR / "led_yellow.png")))
-            elif self.motors.zOK:
-                self.zOK.setPixmap(QPixmap(str(ICONS_DIR / "led_green.png")))
-            self.getcontposBusy = False
+            try:
+                moving = self.motors.AxisMoving(1)
+                self.motors.UpdatePositions()
+                self.SetPosSpins(self.motors.xPOS, self.motors.yPOS, self.motors.zPOS)
+                color = "led_yellow.png" if moving else "led_green.png"
+                for ok, led in ((self.motors.xOK, self.xOK), (self.motors.yOK, self.yOK), (self.motors.zOK, self.zOK)):
+                    if ok:
+                        led.setPixmap(QPixmap(str(ICONS_DIR / color)))
+            finally:
+                self.getcontposBusy = False
 
     def OnZSliderClick(self):
-        self.OnZPosChanged()
+        if not self.motors.zOK:
+            return
         self.movZTimer.start()
-        if self.motors.zOK:
-            self.zOK.setPixmap(QPixmap(str(ICONS_DIR / "led_yellow.png")))
-            self.getcontposTimer.start()
+        self.zOK.setPixmap(QPixmap(str(ICONS_DIR / "led_yellow.png")))
+        self.getcontposTimer.start()
 
     def OnZSliderChanged(self):
         self.motors.CalculateContParams(3, self.zSlider.value()/1000.0, 0.008875*np.exp(0.04721*self.multiDial.value()))
-        self.movZTimer.setInterval(self.motors.zWait*1000)
+        self.movZTimer.setInterval(int(round(self.motors.zWait*1000)))
 
     def OnZSliderRelease(self):
+        self.zSlider.setValue(0)
+        if not self.movZTimer.isActive():
+            return
         self.movZTimer.stop()
         self.getcontposTimer.stop()
-        self.zSlider.setValue(0)
-        self.getposTimer.start()
         self.motors.StopAll()
+        self.motors.RestoreVelocity()
+        self.getposTimer.start()
 
-    def MoveXCont(self):
-        self.motors.MoveRelative(1, self.motors.xStep)
-
-    def MoveYCont(self):
-        self.motors.MoveRelative(2, self.motors.yStep)
+    def MoveXYCont(self):
+        # One step at a time: MoveRelativeXYZ refuses while the previous step still runs.
+        if self.motors.xOK and self.motors.yOK and (self.motors.xStep or self.motors.yStep):
+            self.motors.MoveRelativeXYZ(self.motors.xStep, self.motors.yStep, 0.0)
 
     def MoveZCont(self):
-        self.motors.MoveRelative(3, self.motors.zStep)
+        if self.motors.zOK and self.motors.zStep:
+            self.motors.MoveRelative(3, self.motors.zStep)
 
     def StopAllMov(self):
-        self.motors.StopAll()
+        for timer in (self.movXYTimer, self.movZTimer, self.getcontposTimer, self.absMoveTimer):
+            timer.stop()
+        self.pendingAxes = set()
+        self.mouseGoDown = False
+        self.zSlider.setValue(0)
+        while QApplication.overrideCursor() is not None:
+            QApplication.restoreOverrideCursor()
+        if self.motors is None:
+            return
+        ok, msg = self.motors.StopAll()
+        if not ok:
+            QMessageBox.critical(self, "Stop failed",
+                                 f"{msg}\n\nIf the stage is still moving, use the controller's own "
+                                 "stop or power switch.")
+            return
+        self.statusbar.showMessage("Stop command sent.", 5000)
+        if not self.homing:
+            self.motors.RestoreVelocity()
+            self.getposTimer.start()
 
     def GetMousePress(self, event):
         self.FixOverlays()
 
-        self.mouseX0 = event.position().x()
-        self.mouseY0 = event.position().y()
+        # PyQt6 does not convert float to int for QPoint/drawRect, so keep
+        # mouse coordinates as integers from the start.
+        self.mouseX0 = int(round(event.position().x()))
+        self.mouseY0 = int(round(event.position().y()))
         self.mouseX = self.mouseX0
         self.mouseY = self.mouseY0
 
-        if event.button() == 1 and self.drawing and self.camOpen:
+        if event.button() == Qt.MouseButton.LeftButton and self.drawing and self.camOpen:
             self.mouseDrawingDown = True
             self.DrawMeasOverlay()
         
-        elif event.button() == 1 and self.marking and self.camOpen:
+        elif event.button() == Qt.MouseButton.LeftButton and self.marking and self.camOpen:
             self.mouseMarkingDown = True
             self.DrawMarkerOverlay(self.markersizeSpin.value())
 
-        if event.button() == 2:
+        if event.button() == Qt.MouseButton.RightButton and self.motors.xOK and self.motors.yOK:
             self.mouseGoDown = True
             self.mouseX0 = int(self.camView.width() / 2)
             self.mouseY0 = int(self.camView.height() / 2)
@@ -783,11 +867,9 @@ class MainWindow(FormUI, WindowUI):
             dy = self.mouseY - self.mouseY0
             self.motors.CalculateContParams(1, 2*dx/self.camView.width(), 0.008875*np.exp(0.04721*self.multiDial.value()))
             self.motors.CalculateContParams(2, 2*dy/self.camView.height(), 0.008875*np.exp(0.04721*self.multiDial.value()))
-            self.movXTimer.setInterval(self.motors.xWait*1000)
-            self.movYTimer.setInterval(self.motors.yWait*1000)
+            self.movXYTimer.setInterval(int(round(self.motors.xWait*1000)))
 
-            self.movXTimer.start()
-            self.movYTimer.start()
+            self.movXYTimer.start()
             if self.motors.xOK:
                 self.xOK.setPixmap(QPixmap(str(ICONS_DIR / "led_yellow.png")))
             if self.motors.yOK:
@@ -795,14 +877,12 @@ class MainWindow(FormUI, WindowUI):
             self.getcontposTimer.start()
 
             self.DrawGoOverlay()
-            cursor = QCursor()
-            cursor.setShape(Qt.SizeAllCursor)
-            cursor.setPos(self.camOverlay.mapToGlobal(QPoint(self.mouseX, self.mouseY)))
-            QApplication.setOverrideCursor(cursor)
+            QCursor.setPos(self.camOverlay.mapToGlobal(QPoint(self.mouseX, self.mouseY)))
+            QApplication.setOverrideCursor(QCursor(Qt.CursorShape.SizeAllCursor))
 
     def GetMouseMove(self, event):
-        mX = event.position().x()
-        mY = event.position().y()
+        mX = int(round(event.position().x()))
+        mY = int(round(event.position().y()))
         lock = False
         if mX < 0:
             mX = 0
@@ -817,9 +897,7 @@ class MainWindow(FormUI, WindowUI):
             mY = self.camView.height()
             lock = True
         if lock:
-            cursor = QCursor()
-            cursor.setPos(self.camOverlay.mapToGlobal(QPoint(mX, mY)))
-            QApplication.setOverrideCursor(cursor)
+            QCursor.setPos(self.camOverlay.mapToGlobal(QPoint(mX, mY)))
 
         self.mouseX = mX
         self.mouseY = mY
@@ -836,11 +914,10 @@ class MainWindow(FormUI, WindowUI):
             dy = -(self.mouseY - self.mouseY0)
             self.motors.CalculateContParams(1, 2*dx/self.camView.width(), 0.008875*np.exp(0.04721*self.multiDial.value()))
             self.motors.CalculateContParams(2, 2*dy/self.camView.height(), 0.008875*np.exp(0.04721*self.multiDial.value()))
-            self.movXTimer.setInterval(self.motors.xWait*1000)
-            self.movYTimer.setInterval(self.motors.yWait*1000)
+            self.movXYTimer.setInterval(int(round(self.motors.xWait*1000)))
 
     def GetMouseRelease(self, event):
-        if event.button() == 1 and self.mouseDrawingDown:
+        if event.button() == Qt.MouseButton.LeftButton and self.mouseDrawingDown:
             self.mouseDrawingDown = False
             self.drawing = False
             self.drawlinemeasBut.setDown(False)
@@ -856,7 +933,7 @@ class MainWindow(FormUI, WindowUI):
             pix0 = QPixmap(self.scaleOverlay.width(), self.scaleOverlay.height())
             pix0.fill(Qt.GlobalColor.transparent)
             self.camOverlay.setPixmap(pix0)
-        if event.button() == 1 and self.mouseMarkingDown:
+        if event.button() == Qt.MouseButton.LeftButton and self.mouseMarkingDown:
             self.mouseMarkingDown = False
             self.marking = False
             self.placemarkerBut.setDown(False)
@@ -872,20 +949,21 @@ class MainWindow(FormUI, WindowUI):
             pix0 = QPixmap(self.markerOverlay.width(), self.markerOverlay.height())
             pix0.fill(Qt.GlobalColor.transparent)
             self.camOverlay.setPixmap(pix0)
-        if event.button() == 2 and self.mouseGoDown:
+        if event.button() == Qt.MouseButton.RightButton and self.mouseGoDown:
             self.mouseGoDown = False
-            self.movXTimer.stop()
-            self.movYTimer.stop()
+            self.movXYTimer.stop()
             pix = QPixmap(self.scaleOverlay.width(), self.scaleOverlay.height())
             pix.fill(Qt.GlobalColor.transparent)
             self.camOverlay.setPixmap(pix)
-            QApplication.setOverrideCursor(Qt.ArrowCursor)
+            while QApplication.overrideCursor() is not None:
+                QApplication.restoreOverrideCursor()
             self.getcontposTimer.stop()
-            self.getposTimer.start()
             self.motors.StopAll()
+            self.motors.RestoreVelocity()
+            self.getposTimer.start()
 
     def GetDoubleClick(self, event):
-        if event.button() == 1 and self.camOpen:
+        if event.button() == Qt.MouseButton.LeftButton and self.camOpen:
             self.FixOverlays()
             dx = event.position().x() - self.camView.width() / 2
             dy = event.position().y() - self.camView.height() / 2
@@ -902,11 +980,6 @@ class MainWindow(FormUI, WindowUI):
             dym = -dy/self.microcalSpin.value()
             self.xPosSpin.setValue(self.xPosSpin.value() + dxm/1000.0)
             self.yPosSpin.setValue(self.yPosSpin.value() + dym/1000.0)
-
-    def CreateBlankImg(self, w, h):
-        img = QImage(w, h, QImage.Format_ARGB32)
-        img.fill(Qt.GlobalColor.transparent)
-        return img
 
     def SetDrawColor(self):
         self.drawColor = QColorDialog.getColor()
@@ -955,10 +1028,10 @@ class MainWindow(FormUI, WindowUI):
         pix = QPixmap(self.scaleOverlay.width(), self.scaleOverlay.height())
         pix.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pix)
-        painter = self.SetDrawPen(painter, 2*self.thick, self.drawColor, True)
+        painter = self.SetDrawPen(painter, thick, self.drawColor, True)
         painter.setFont(QFont("Sans", pointSize=int(np.round(11*(thick**(1/3))))))
         painter.drawLine(start1, start2)
-        painter.drawLine(QPoint(self.mouseX0, self.mouseY0), QPoint(arrowx, arrowy))
+        painter.drawLine(QPoint(self.mouseX0, self.mouseY0), QPoint(int(np.round(arrowx)), int(np.round(arrowy))))
         painter.drawPolygon(QPolygon([arrow1, arrow2, arrow3]))
         painter.end()
         self.camOverlay.setPixmap(pix)
@@ -1151,16 +1224,17 @@ class MainWindow(FormUI, WindowUI):
             self.fscaleOverlay.setPixmap(pix)
 
     def CalcCalibrationScale(self):
-        if self.camOpen:
-            size = self.camThread.cam.ccdSize[0]/(self.lensmagSpin.value()*self.zoomSpin.value())
-            scale = self.camThread.cam.maxW/size
-            magic = 1.52
-            self.microcalSpin.setValue(scale*magic)
-        else:
-            size = 12986/(self.lensmagSpin.value()*self.zoomSpin.value())
-            scale = 2448/size
-            magic = 1.52
-            self.microcalSpin.setValue(scale*magic)
+        """
+        Pixels per micron = K * objective * zoom, scaled by the capture width
+        (K is given for 1280 px). K comes from config.ini [calibration]; see
+        README, "Scale calibration".
+        """
+        k = self.config.getfloat("calibration", "px_per_um_per_mag", fallback=0.1498)
+        width = CALIBRATION_WIDTH
+        if self.camOpen and self.camThread is not None and self.camThread.cam.frameW > 0:
+            width = self.camThread.cam.frameW
+        pxPerUm = k*self.lensmagSpin.value()*self.zoomSpin.value()*width/CALIBRATION_WIDTH
+        self.microcalSpin.setValue(pxPerUm)
         self.DrawFixedScale()
 
     def CalcMicrons(self):
@@ -1168,7 +1242,7 @@ class MainWindow(FormUI, WindowUI):
         self.micronSpin.setValue(microns)
 
     def ShowReserved(self):
-        aboutText = f"<p>In the future, there is going to be more functions in this menu, maybe even a neat toolbar!</p>" \
+        aboutText = "<p>In the future, there is going to be more functions in this menu, maybe even a neat toolbar!</p>" \
                     "<p>It is on my To-Do list, honest!</p>"
 
         about = QMessageBox()
@@ -1182,8 +1256,15 @@ class MainWindow(FormUI, WindowUI):
         about.exec()
 
     def ShowGuide(self):
-        aboutText = f"<p>In the future, this will be a short guide.</p>" \
-                    "<p>It is not available yet.</p>"
+        aboutText = ("<p><b>Stop:</b> red button or <b>Esc</b> stops all axes.</p>"
+                     "<p><b>Move:</b> arrow buttons (one step), X/Y/Z boxes + Enter (go to position), "
+                     "double click on the image (centre that point), right-button drag on the image "
+                     "or the Z slider (continuous; further = faster; release to stop).</p>"
+                     "<p><b>Measure:</b> Measurement &gt; Draw, then drag with the left button. "
+                     "The scale depends on Lens Magnification, Zoom and the calibration in config.ini.</p>"
+                     "<p><b>Markers:</b> choose a shape, Place, then click on the image.</p>"
+                     "<p><b>Homing:</b> File &gt; Home stage. All axes travel to both limit switches.</p>"
+                     f"<p>Settings: {CONFIG_FILE}<br>Full guide: README.md in the program folder.</p>")
 
         about = QMessageBox()
         about.setWindowTitle("Quick Guide")
@@ -1252,11 +1333,12 @@ class MainWindow(FormUI, WindowUI):
         QMessageBox.about(self, "About", aboutText)
 
     def Exit(self):
-        self.capTimer.stop()
-        self.CloseDevices()
-        QCoreApplication.quit()
-        
-    
+        self.close()
+
     def closeEvent(self, event):
-        self.capTimer.stop()
+        if self.homing:
+            self.statusbar.showMessage("Homing in progress: stop it (red button or Esc) before closing.", 5000)
+            event.ignore()
+            return
         self.CloseDevices()
+        event.accept()
