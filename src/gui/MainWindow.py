@@ -345,6 +345,7 @@ class MainWindow(FormUI, WindowUI):
         self.menuFile.insertAction(self.action_Reserved, self.actionHome)
         self.actionHome.triggered.connect(self.HomeStage)
         self.action_Reserved.triggered.connect(self.ShowReserved)
+        self.action_Reserved.setVisible(False)  # placeholder menu entry, nothing behind it yet
         self.actionGuide.triggered.connect(self.ShowGuide)
         self.actionAbout_Qt.triggered.connect(self.AboutQt)
         self.actionAbout_Python.triggered.connect(self.AboutPython)
@@ -1241,7 +1242,7 @@ class MainWindow(FormUI, WindowUI):
         self.micronSpin.setValue(microns)
 
     def ShowReserved(self):
-        aboutText = f"<p>In the future, there is going to be more functions in this menu, maybe even a neat toolbar!</p>" \
+        aboutText = "<p>In the future, there is going to be more functions in this menu, maybe even a neat toolbar!</p>" \
                     "<p>It is on my To-Do list, honest!</p>"
 
         about = QMessageBox()
@@ -1255,8 +1256,15 @@ class MainWindow(FormUI, WindowUI):
         about.exec()
 
     def ShowGuide(self):
-        aboutText = f"<p>In the future, this will be a short guide.</p>" \
-                    "<p>It is not available yet.</p>"
+        aboutText = ("<p><b>Stop:</b> red button or <b>Esc</b> stops all axes.</p>"
+                     "<p><b>Move:</b> arrow buttons (one step), X/Y/Z boxes + Enter (go to position), "
+                     "double click on the image (centre that point), right-button drag on the image "
+                     "or the Z slider (continuous; further = faster; release to stop).</p>"
+                     "<p><b>Measure:</b> Measurement &gt; Draw, then drag with the left button. "
+                     "The scale depends on Lens Magnification, Zoom and the calibration in config.ini.</p>"
+                     "<p><b>Markers:</b> choose a shape, Place, then click on the image.</p>"
+                     "<p><b>Homing:</b> File &gt; Home stage. All axes travel to both limit switches.</p>"
+                     f"<p>Settings: {CONFIG_FILE}<br>Full guide: README.md in the program folder.</p>")
 
         about = QMessageBox()
         about.setWindowTitle("Quick Guide")
