@@ -182,7 +182,7 @@ class MainWindow(FormUI, WindowUI):
         if self.camOpen and not self.capTimer.isActive():
             pix = QPixmap(self.camView.width(), self.camView.height())
             pix.fill(Qt.GlobalColor.black)
-            img = self.img.scaled(self.camView.size(), Qt.KeepAspectRatio)
+            img = self.img.scaled(self.camView.size(), Qt.AspectRatioMode.KeepAspectRatio)
             painter = QPainter(pix)
             painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform, True)
             pointx = int(np.round(np.fabs(self.camView.width() - img.width())/2))
@@ -736,7 +736,7 @@ class MainWindow(FormUI, WindowUI):
 
     def OnZSliderChanged(self):
         self.motors.CalculateContParams(3, self.zSlider.value()/1000.0, 0.008875*np.exp(0.04721*self.multiDial.value()))
-        self.movZTimer.setInterval(self.motors.zWait*1000)
+        self.movZTimer.setInterval(int(round(self.motors.zWait*1000)))
 
     def OnZSliderRelease(self):
         self.movZTimer.stop()
@@ -760,20 +760,22 @@ class MainWindow(FormUI, WindowUI):
     def GetMousePress(self, event):
         self.FixOverlays()
 
-        self.mouseX0 = event.position().x()
-        self.mouseY0 = event.position().y()
+        # PyQt6 does not convert float to int for QPoint/drawRect, so keep
+        # mouse coordinates as integers from the start.
+        self.mouseX0 = int(round(event.position().x()))
+        self.mouseY0 = int(round(event.position().y()))
         self.mouseX = self.mouseX0
         self.mouseY = self.mouseY0
 
-        if event.button() == 1 and self.drawing and self.camOpen:
+        if event.button() == Qt.MouseButton.LeftButton and self.drawing and self.camOpen:
             self.mouseDrawingDown = True
             self.DrawMeasOverlay()
         
-        elif event.button() == 1 and self.marking and self.camOpen:
+        elif event.button() == Qt.MouseButton.LeftButton and self.marking and self.camOpen:
             self.mouseMarkingDown = True
             self.DrawMarkerOverlay(self.markersizeSpin.value())
 
-        if event.button() == 2:
+        if event.button() == Qt.MouseButton.RightButton:
             self.mouseGoDown = True
             self.mouseX0 = int(self.camView.width() / 2)
             self.mouseY0 = int(self.camView.height() / 2)
@@ -783,8 +785,8 @@ class MainWindow(FormUI, WindowUI):
             dy = self.mouseY - self.mouseY0
             self.motors.CalculateContParams(1, 2*dx/self.camView.width(), 0.008875*np.exp(0.04721*self.multiDial.value()))
             self.motors.CalculateContParams(2, 2*dy/self.camView.height(), 0.008875*np.exp(0.04721*self.multiDial.value()))
-            self.movXTimer.setInterval(self.motors.xWait*1000)
-            self.movYTimer.setInterval(self.motors.yWait*1000)
+            self.movXTimer.setInterval(int(round(self.motors.xWait*1000)))
+            self.movYTimer.setInterval(int(round(self.motors.yWait*1000)))
 
             self.movXTimer.start()
             self.movYTimer.start()
@@ -795,14 +797,12 @@ class MainWindow(FormUI, WindowUI):
             self.getcontposTimer.start()
 
             self.DrawGoOverlay()
-            cursor = QCursor()
-            cursor.setShape(Qt.SizeAllCursor)
-            cursor.setPos(self.camOverlay.mapToGlobal(QPoint(self.mouseX, self.mouseY)))
-            QApplication.setOverrideCursor(cursor)
+            QCursor.setPos(self.camOverlay.mapToGlobal(QPoint(self.mouseX, self.mouseY)))
+            QApplication.setOverrideCursor(QCursor(Qt.CursorShape.SizeAllCursor))
 
     def GetMouseMove(self, event):
-        mX = event.position().x()
-        mY = event.position().y()
+        mX = int(round(event.position().x()))
+        mY = int(round(event.position().y()))
         lock = False
         if mX < 0:
             mX = 0
@@ -817,9 +817,7 @@ class MainWindow(FormUI, WindowUI):
             mY = self.camView.height()
             lock = True
         if lock:
-            cursor = QCursor()
-            cursor.setPos(self.camOverlay.mapToGlobal(QPoint(mX, mY)))
-            QApplication.setOverrideCursor(cursor)
+            QCursor.setPos(self.camOverlay.mapToGlobal(QPoint(mX, mY)))
 
         self.mouseX = mX
         self.mouseY = mY
@@ -836,11 +834,11 @@ class MainWindow(FormUI, WindowUI):
             dy = -(self.mouseY - self.mouseY0)
             self.motors.CalculateContParams(1, 2*dx/self.camView.width(), 0.008875*np.exp(0.04721*self.multiDial.value()))
             self.motors.CalculateContParams(2, 2*dy/self.camView.height(), 0.008875*np.exp(0.04721*self.multiDial.value()))
-            self.movXTimer.setInterval(self.motors.xWait*1000)
-            self.movYTimer.setInterval(self.motors.yWait*1000)
+            self.movXTimer.setInterval(int(round(self.motors.xWait*1000)))
+            self.movYTimer.setInterval(int(round(self.motors.yWait*1000)))
 
     def GetMouseRelease(self, event):
-        if event.button() == 1 and self.mouseDrawingDown:
+        if event.button() == Qt.MouseButton.LeftButton and self.mouseDrawingDown:
             self.mouseDrawingDown = False
             self.drawing = False
             self.drawlinemeasBut.setDown(False)
@@ -856,7 +854,7 @@ class MainWindow(FormUI, WindowUI):
             pix0 = QPixmap(self.scaleOverlay.width(), self.scaleOverlay.height())
             pix0.fill(Qt.GlobalColor.transparent)
             self.camOverlay.setPixmap(pix0)
-        if event.button() == 1 and self.mouseMarkingDown:
+        if event.button() == Qt.MouseButton.LeftButton and self.mouseMarkingDown:
             self.mouseMarkingDown = False
             self.marking = False
             self.placemarkerBut.setDown(False)
@@ -872,20 +870,21 @@ class MainWindow(FormUI, WindowUI):
             pix0 = QPixmap(self.markerOverlay.width(), self.markerOverlay.height())
             pix0.fill(Qt.GlobalColor.transparent)
             self.camOverlay.setPixmap(pix0)
-        if event.button() == 2 and self.mouseGoDown:
+        if event.button() == Qt.MouseButton.RightButton and self.mouseGoDown:
             self.mouseGoDown = False
             self.movXTimer.stop()
             self.movYTimer.stop()
             pix = QPixmap(self.scaleOverlay.width(), self.scaleOverlay.height())
             pix.fill(Qt.GlobalColor.transparent)
             self.camOverlay.setPixmap(pix)
-            QApplication.setOverrideCursor(Qt.ArrowCursor)
+            while QApplication.overrideCursor() is not None:
+                QApplication.restoreOverrideCursor()
             self.getcontposTimer.stop()
             self.getposTimer.start()
             self.motors.StopAll()
 
     def GetDoubleClick(self, event):
-        if event.button() == 1 and self.camOpen:
+        if event.button() == Qt.MouseButton.LeftButton and self.camOpen:
             self.FixOverlays()
             dx = event.position().x() - self.camView.width() / 2
             dy = event.position().y() - self.camView.height() / 2
@@ -902,11 +901,6 @@ class MainWindow(FormUI, WindowUI):
             dym = -dy/self.microcalSpin.value()
             self.xPosSpin.setValue(self.xPosSpin.value() + dxm/1000.0)
             self.yPosSpin.setValue(self.yPosSpin.value() + dym/1000.0)
-
-    def CreateBlankImg(self, w, h):
-        img = QImage(w, h, QImage.Format_ARGB32)
-        img.fill(Qt.GlobalColor.transparent)
-        return img
 
     def SetDrawColor(self):
         self.drawColor = QColorDialog.getColor()
@@ -955,10 +949,10 @@ class MainWindow(FormUI, WindowUI):
         pix = QPixmap(self.scaleOverlay.width(), self.scaleOverlay.height())
         pix.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pix)
-        painter = self.SetDrawPen(painter, 2*self.thick, self.drawColor, True)
+        painter = self.SetDrawPen(painter, thick, self.drawColor, True)
         painter.setFont(QFont("Sans", pointSize=int(np.round(11*(thick**(1/3))))))
         painter.drawLine(start1, start2)
-        painter.drawLine(QPoint(self.mouseX0, self.mouseY0), QPoint(arrowx, arrowy))
+        painter.drawLine(QPoint(self.mouseX0, self.mouseY0), QPoint(int(np.round(arrowx)), int(np.round(arrowy))))
         painter.drawPolygon(QPolygon([arrow1, arrow2, arrow3]))
         painter.end()
         self.camOverlay.setPixmap(pix)
