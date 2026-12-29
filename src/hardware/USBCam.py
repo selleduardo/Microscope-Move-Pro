@@ -21,6 +21,7 @@ class USBCam:
     whiteBalance = 4000 #Kelvin, value validated in the notebooks
     cam = None
     camOK = False
+    lastReadOK = False
     maxW = 1280
     maxH = 960
     frameW = maxW
@@ -44,8 +45,8 @@ class USBCam:
         self.Close()
 
     def Close(self):
-        self.cam.release()
-        cv2.destroyAllWindows()
+        if self.cam is not None:
+            self.cam.release()
 
     def TestCam(self):
         fOK, _ = self.cam.read()
@@ -54,8 +55,10 @@ class USBCam:
 
     def GetFrameMatrix(self, scale=1):
         fOK, frame = self.cam.read()
+        self.lastReadOK = bool(fOK)
         if not fOK:
-            frame = np.zeros([int(np.round(self.frameH*scale)), int(np.round(self.frameW*scale)), 3])
+            # black 8-bit BGR frame, the same layout GetQImage expects from the camera
+            frame = np.zeros([max(1, int(np.round(self.frameH*scale))), max(1, int(np.round(self.frameW*scale))), 3], dtype=np.uint8)
         return frame
 
     def GetQImage(self, scale=1):
