@@ -56,8 +56,8 @@ class ImageAcquisition:
         self.fps = 0
         self.framecount = 0
 
-    def OpenCam(self, index=0):
-        self.cam = USBCam.USBCam(index)
+    def OpenCam(self, index, exposure, gain):
+        self.cam = USBCam.USBCam(index, exposure, gain)
         self.camOpen = bool(self.cam.camOK)
         return self.camOpen
 
@@ -230,6 +230,18 @@ class MainWindow(FormUI, WindowUI):
         self.statusbar.addPermanentWidget(self.fpsLabel)
 
         self.emergBut.setToolTip("Stop all axes (Esc)")
+
+        # The sliders work in camera units and hold the values applied every time
+        # the camera opens, starting from config.ini. The camera is never asked
+        # for them: through MSMF it answers with defaults, not the values in use.
+        cam = USBCam.USBCam
+        self.exposureSlider.setRange(cam.EXPOSURE_MIN, cam.EXPOSURE_MAX)
+        self.exposureSlider.setPageStep(1)
+        self.exposureSlider.setValue(self.config.getint("camera", "exposure", fallback=cam.EXPOSURE_DEFAULT))
+        self.gainSlider.setRange(cam.GAIN_MIN, cam.GAIN_MAX)
+        self.gainSlider.setPageStep(50)
+        self.gainSlider.setValue(self.config.getint("camera", "gain", fallback=cam.GAIN_MIN))
+        self.ShowCamSettings()
 
     def FixOverlays(self):
         self.fscaleOverlay.move(0, 0)
@@ -435,12 +447,10 @@ class MainWindow(FormUI, WindowUI):
                                  "choose File > Home stage to try again.")
 
     def OpenCamera(self):
-        index = self.config.getint("camera", "index", fallback=0)
-        if self.camThread.OpenCam(index):
+        index = self.config.getint("camera", "index", fallback=1)
+        if self.camThread.OpenCam(index, self.exposureSlider.value(), self.gainSlider.value()):
             self.camOpen = True
             self.camOK.setPixmap(QPixmap(str(ICONS_DIR / "led_green.png")))
-            self.gainSlider.setValue(int(self.camThread.cam.GetGain()))
-            self.exposureSlider.setValue(int(self.camThread.cam.GetExposure()))
             self.CalcCalibrationScale()
             return True
 
@@ -495,12 +505,21 @@ class MainWindow(FormUI, WindowUI):
         self.CloseCamera()
 
     def OnExpSliderChanged(self):
+        self.ShowCamSettings()
         if self.camOpen:
             self.camThread.cam.SetExposure(self.exposureSlider.value())
 
     def OnGainSliderChanged(self):
+        self.ShowCamSettings()
         if self.camOpen:
             self.camThread.cam.SetGain(self.gainSlider.value())
+
+    def ShowCamSettings(self):
+        """Show the slider values, so the useful ones can be noted and put in config.ini."""
+        exp = self.exposureSlider.value()
+        self.label_10.setText(f"Exposure: {exp}")
+        self.exposureSlider.setToolTip(f"Exposure {exp} = 1/{2 ** -exp} s")
+        self.label_11.setText(f"Gain: {self.gainSlider.value()}")
 
     def UpdateMultiSpin(self):
         self.multiSpin.setValue(self.multiDial.value())

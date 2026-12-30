@@ -8,7 +8,8 @@ def test_config_created_with_defaults(tmp_path):
     cfg = config.load_config(path)
     assert path.exists()
     assert cfg.get("corvus", "port") == "COM5"
-    assert cfg.getint("camera", "index") == 0
+    assert cfg.getint("camera", "index") == 1
+    assert (cfg.getint("camera", "exposure"), cfg.getint("camera", "gain")) == (-4, 174)
     assert cfg.getfloat("calibration", "px_per_um_per_mag") == pytest.approx(0.1498)
 
 
@@ -17,7 +18,7 @@ def test_existing_config_keeps_values_and_fills_missing_keys(tmp_path):
     path.write_text("[corvus]\nport = COM7\n", encoding="utf-8")
     cfg = config.load_config(path)
     assert cfg.get("corvus", "port") == "COM7"
-    assert cfg.getint("camera", "index") == 0
+    assert cfg.getint("camera", "index") == 1
     assert path.read_text(encoding="utf-8") == "[corvus]\nport = COM7\n"
 
 

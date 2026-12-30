@@ -19,9 +19,16 @@ DEFAULT_CONFIG_TEXT = """\
 port = COM5
 
 [camera]
-# OpenCV camera index: 0 is the first camera Windows lists. If a built-in
-# webcam takes index 0, try 1.
-index = 0
+# OpenCV camera index. On the lab PC the microscope camera (DFK 23U445) is 1,
+# because a webcam takes 0. If the camera is not found or the wrong one
+# opens, try the other index.
+index = 1
+# Exposure and gain applied every time the camera opens. The sliders change
+# them until the program closes; write the values you want to keep here.
+# exposure: 2^value seconds, -13 to -3 (-4 = 1/16 s).
+exposure = -4
+# gain: camera units, 174 (minimum, least noise) to 1023.
+gain = 174
 
 [calibration]
 # Scale: pixels per micrometre = px_per_um_per_mag * objective * zoom, for

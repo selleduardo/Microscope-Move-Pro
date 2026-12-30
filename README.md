@@ -46,7 +46,9 @@ each PC and is not stored in git.
 | Section / key | Default | Meaning |
 |---|---|---|
 | `[corvus] port` | `COM5` | Serial port of the controller (`/dev/ttyUSB0` on Linux). |
-| `[camera] index` | `0` | OpenCV camera index. If a built-in webcam takes 0, try 1. |
+| `[camera] index` | `1` | OpenCV camera index. On the lab PC the microscope camera is 1 because a webcam takes 0. If the wrong camera opens or none does, try the other index. |
+| `[camera] exposure` | `-4` | Exposure applied every time the camera opens: 2^value seconds, -13 to -3 (-4 = 1/16 s). |
+| `[camera] gain` | `174` | Gain applied every time the camera opens, in camera units: 174 (minimum, least noise) to 1023. |
 | `[calibration] px_per_um_per_mag` | `0.1498` | Scale constant K, see [Scale calibration](#scale-calibration). **Provisional.** |
 
 Travel limit and jog speeds are constants at the top of
@@ -83,9 +85,10 @@ moving/not homed, red = not connected or homing failed.
 ### Camera
 
 **Start Capture** opens the camera and shows the live image. **Stop Capture**
-closes the camera; the stage stays connected. Exposure and gain sliders act on
-the camera driver (their effect depends on the camera). Flip H / Flip V
-mirror the displayed image only.
+closes the camera; the stage stays connected. The Exposure and Gain sliders
+start at the `config.ini` values and are applied every time the camera opens;
+their values are shown above them. To keep a value after the program closes,
+write it in `config.ini`. Flip H / Flip V mirror the displayed image only.
 
 ### Moving the stage
 
@@ -181,8 +184,9 @@ python -m pytest tests
   controller (see the lab checklist).
 - Double click assumes the camera axes are aligned with the stage axes and the
   image is not flipped.
-- Exposure and gain ranges are mapped to generic OpenCV values; their effect
-  depends on the camera driver.
+- Exposure is in the unit of OpenCV's Windows backends (2^value s) and the gain
+  range is the DFK 23U445's (174 to 1023). On Linux (V4L2) exposure uses
+  another unit, so the configured value does not apply there.
 - **All** (Save Image) is saved at screen size, not camera resolution.
 
 ## Troubleshooting

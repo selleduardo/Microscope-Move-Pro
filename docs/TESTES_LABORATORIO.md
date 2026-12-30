@@ -162,18 +162,19 @@ K = N / (L × objetiva × zoom), com a captura a 1280 px de largura.
 
 | # | Passo | Esperado | Resultado / observações |
 |---|---|---|---|
-| 7.1 | Start → Stop → Start | A imagem volta; a Corvus continua conectada | |
+| 7.1 | Start → Stop → Start | A imagem volta com o mesmo brilho; a Corvus continua conectada | |
 | 7.2 | Câmera desconectada → Start | Aviso "Camera not found"; o programa continua; fecha normalmente | |
 | 7.3 | Índice errado no `config.ini` (ex.: webcam do notebook no 0) | Abre a câmera errada ou mostra o aviso; corrigir o índice resolve | |
 | 7.4 | FPS na barra de status | Anote o valor | |
-| 7.5 | Exposure e Gain | Têm efeito? Anote as faixas úteis | |
+| 7.5 | Exposure e Gain | Têm efeito? Os valores aparecem acima dos sliders. Anote as faixas úteis e grave os valores escolhidos no `config.ini` | |
 | 7.6 | Redimensionar a janela | A imagem não fica esticada; a barra de escala e a medida continuam certas | |
 
-**A conferir em 7.1 e 7.5** (previsto pela leitura do código e por simulação;
-ainda não visto na câmera):
-- No primeiro Start o programa fixa a exposição em −4. Do segundo em diante ela
-  fica em −6, e o slider continua mostrando 90. A imagem deve ficar mais escura.
-- Ao abrir, o programa pede ganho 150, abaixo do mínimo da câmera (174).
+**Exposição e ganho, corrigidos depois da sondagem de 30/12/2026.** Achado na
+leitura do código: a exposição ficava em −4 no primeiro Start e em −6 nos
+seguintes, sem o slider mudar, e o ganho pedido era 150, abaixo do mínimo da
+câmera (174). Agora os sliders usam as unidades da câmera, começam nos valores
+do `config.ini` (exposição −4, ganho 174) e são aplicados a cada Start. O 7.1
+confere a correção na câmera.
 
 ## L8 — Regressão da interface
 

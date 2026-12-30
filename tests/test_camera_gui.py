@@ -123,3 +123,45 @@ def test_close_releases_camera_and_stage(make_window, stage, qapp):
     assert cap.released
     assert not s.serial.is_open
     assert all(t.daemon for t in live_threads())
+
+
+def cam_settings(cap):
+    import cv2
+    return cap.props.get(cv2.CAP_PROP_EXPOSURE), cap.props.get(cv2.CAP_PROP_GAIN)
+
+
+def test_exposure_and_gain_same_on_every_start(make_window, devices, qapp):
+    """Exposure was -4 after the first Start and -6 after the next ones, with the slider
+    unchanged; gain was set to 150, below the camera's minimum of 174."""
+    _, FakeCapture = devices
+    w = make_window()
+    assert (w.exposureSlider.value(), w.gainSlider.value()) == (-4, 174)
+    start(w, qapp)
+    assert cam_settings(FakeCapture.instances[-1]) == (-4, 174)
+    w.OnStopButClicked()
+    start(w, qapp)
+    assert cam_settings(FakeCapture.instances[-1]) == (-4, 174)
+
+    w.exposureSlider.setValue(-6)
+    w.gainSlider.setValue(300)
+    assert cam_settings(FakeCapture.instances[-1]) == (-6, 300)
+    w.OnStopButClicked()
+    start(w, qapp)
+    assert cam_settings(FakeCapture.instances[-1]) == (-6, 300)
+    assert (w.exposureSlider.value(), w.gainSlider.value()) == (-6, 300)
+    assert w.label_10.text() == "Exposure: -6"
+    assert w.exposureSlider.toolTip() == "Exposure -6 = 1/64 s"
+    assert w.label_11.text() == "Gain: 300"
+
+
+def test_gain_and_exposure_stay_in_camera_range(make_window, devices, qapp):
+    _, FakeCapture = devices
+    w = make_window()
+    start(w, qapp)
+    w.gainSlider.setValue(0)
+    w.exposureSlider.setValue(5)
+    assert cam_settings(FakeCapture.instances[-1]) == (-3, 174)
+    assert w.gainSlider.value() == 174 and w.exposureSlider.value() == -3
+    cam = w.camThread.cam
+    assert cam.SetGain(5000) == 1023 and cam.SetExposure(-20) == -13
+    assert cam_settings(FakeCapture.instances[-1]) == (-13, 1023)

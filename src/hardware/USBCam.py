@@ -13,11 +13,24 @@ class USBCam:
     PAXCam, capture resolution is not forced: this camera did not accept the
     2448x2048 request PAXCam.py makes (that's for a different camera), so we
     let the driver report/keep its own default (~1280x960 in the notebooks).
+
+    Exposure and gain are the values the program applied, never values read
+    back from the camera: through MSMF (OpenCV's default backend on Windows)
+    get() returns the control's default, not the value in use.
     """
 
+    # Exposure in the unit of OpenCV's Windows backends (MSMF, DSHOW): 2^value
+    # seconds, so -4 = 1/16 s. -13 to -3 is the range used in the notebooks.
+    # On Linux (V4L2) the unit is different and these values do not apply.
+    EXPOSURE_MIN = -13
+    EXPOSURE_MAX = -3
+    EXPOSURE_DEFAULT = -4
+    # Gain in the camera's own units: 174 (its minimum and default) to 1023 for
+    # the DFK 23U445.
+    GAIN_MIN = 174
+    GAIN_MAX = 1023
+
     fps = 0
-    exposure = -6 #-13 to -3, value validated in the notebooks
-    gain = 0
     whiteBalance = 4000 #Kelvin, value validated in the notebooks
     cam = None
     camOK = False
@@ -27,14 +40,13 @@ class USBCam:
     frameW = maxW
     frameH = maxH
 
-    def __init__(self, usbID=0):
+    def __init__(self, usbID=0, exposure=EXPOSURE_DEFAULT, gain=GAIN_MIN):
         self.cam = cv2.VideoCapture(usbID)
-        self.cam.set(cv2.CAP_PROP_EXPOSURE, self.exposure)
+        self.SetExposure(exposure)
+        self.SetGain(gain)
         self.cam.set(cv2.CAP_PROP_WB_TEMPERATURE, self.whiteBalance)
         self.TestCam()
         self.GetCaptureDimensions()
-        self.GetExposure()
-        self.GetGain()
         self.GetWhiteBalance()
 
     def __del__(self):
@@ -73,24 +85,16 @@ class USBCam:
         self.maxW = w
         self.maxH = h
 
-    def SetExposure(self, expercent):
-        exp = -13 + (expercent/100.0)*10
-        self.cam.set(cv2.CAP_PROP_EXPOSURE, exp)
-        self.exposure = expercent
-
-    def SetGain(self, gpercent):
-        g = (gpercent/100.0)*5000
-        self.cam.set(cv2.CAP_PROP_GAIN, g)
-        self.gain = gpercent
-
-    def GetExposure(self):
-        e = self.cam.get(cv2.CAP_PROP_EXPOSURE)
-        self.exposure = 100*(e + 13)/10
+    def SetExposure(self, value):
+        """Apply an exposure (2^value s), limited to EXPOSURE_MIN..EXPOSURE_MAX; returns it."""
+        self.exposure = min(max(int(value), self.EXPOSURE_MIN), self.EXPOSURE_MAX)
+        self.cam.set(cv2.CAP_PROP_EXPOSURE, self.exposure)
         return self.exposure
 
-    def GetGain(self):
-        g = self.cam.get(cv2.CAP_PROP_GAIN)
-        self.gain = 100*g/5000
+    def SetGain(self, value):
+        """Apply a gain in camera units, limited to GAIN_MIN..GAIN_MAX; returns it."""
+        self.gain = min(max(int(value), self.GAIN_MIN), self.GAIN_MAX)
+        self.cam.set(cv2.CAP_PROP_GAIN, self.gain)
         return self.gain
 
     def SetWhiteBalance(self, kelvin):
