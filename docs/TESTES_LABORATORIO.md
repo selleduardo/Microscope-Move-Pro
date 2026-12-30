@@ -19,7 +19,7 @@ validação do relatório técnico.
 | L3 | Movimentos | 30/12/2026 | Em andamento |
 | L4 | Jog contínuo | 30/12/2026 | Em andamento |
 | L5 | Parada de emergência | 30/12/2026 | Em andamento |
-| L6 | Calibração µm/pixel | | Pendente |
+| L6 | Calibração µm/pixel | 30/12/2026 | Em andamento |
 | L7 | Câmera e imagem | | Pendente |
 | L8 | Regressão da interface | | Pendente |
 
@@ -180,7 +180,7 @@ K = N / (L × objetiva × zoom), com a captura a 1280 px de largura.
 
 | Objetiva | Zoom | L (µm) | N (px) | K calculado | Observações |
 |---|---|---|---|---|---|
-| | | | | | |
+| 10× | 0,58 | 300 (3 intervalos da régua de 0,1 mm) | 1035 | 0,5948 | 30/12/2026. Com K = 0,1498 o programa mostrava 1191,3 µm. Dá 3,45 px/µm (0,290 µm/px), campo de 371 × 278 µm |
 | | | | | | |
 | | | | | | |
 
