@@ -14,11 +14,11 @@ validação do relatório técnico.
 | Item | Assunto | Data | Resultado |
 |---|---|---|---|
 | L0 | Registro do ambiente | 30/12/2026 | Em andamento |
-| L1 | Conexão e configuração | | Pendente |
+| L1 | Conexão e configuração | 30/12/2026 | Em andamento |
 | L2 | Homing | | Pendente |
-| L3 | Movimentos | | Pendente |
-| L4 | Jog contínuo | | Pendente |
-| L5 | Parada de emergência | | Pendente |
+| L3 | Movimentos | 30/12/2026 | Em andamento |
+| L4 | Jog contínuo | 30/12/2026 | Em andamento |
+| L5 | Parada de emergência | 30/12/2026 | Em andamento |
 | L6 | Calibração µm/pixel | | Pendente |
 | L7 | Câmera e imagem | | Pendente |
 | L8 | Regressão da interface | | Pendente |
@@ -138,15 +138,15 @@ homing, desligue a Corvus.
 
 | # | Passo | Esperado | Resultado / observações |
 |---|---|---|---|
-| 3.1 | Setas X/Y/Z com passo de 0,1 mm, nos dois sentidos | Cada eixo anda 0,1 mm (leitura na interface); anote o sentido do movimento **na imagem**; Z Up sobe e Z Down desce | 30/12/2026: anda com as setas; distância e sentido na imagem a anotar. Z estava invertido (Z Up descia, Z Down subia): +Z da Corvus desce. Corrigido com `zUpSign = -1`; a conferir |
+| 3.1 | Setas X/Y/Z com passo de 0,1 mm, nos dois sentidos | Cada eixo anda 0,1 mm (leitura na interface); anote o sentido do movimento **na imagem**; Z Up sobe e Z Down desce | 30/12/2026: anda com as setas; distância e sentido na imagem a anotar. Z estava invertido (Z Up descia, Z Down subia): +Z da Corvus desce. Corrigido com `zUpSign = -1` (commit 58bd714): **OK**, Z Up sobe e Z Down desce. Sentido de X e Y na imagem: a anotar |
 | 3.2 | Clicar duas vezes rápido na mesma seta | O segundo clique é ignorado ("Stage is still moving") | |
 | 3.3 | Digitar uma posição em X e dar Enter | Vai à posição; Y e Z não mudam | 30/12/2026: vai à posição digitada |
 | 3.4 | Go To numa posição salva (diferente nos 3 eixos) | **Os três eixos** chegam ao alvo (pela leitura do código e do manual, na versão anterior cada comando desfazia o anterior; não foi visto no hardware) | |
 | 3.5 | Duplo clique num detalhe fora do centro | O detalhe vai para o centro da imagem; anote o erro em px | |
 | 3.6 | Duplo clique com Flip H/V ligados | Anotar o comportamento (limitação conhecida: o duplo clique supõe imagem sem espelhamento) | |
-| 3.7 | Pedir posição acima do limite e abaixo de 0 | O movimento para no limite do eixo (o curso lido da Corvus) | 30/12/2026, commit ac07549 (limite fixo de 25 mm nos três eixos): ia de 0 a 25, mas em 25 o eixo ainda estava antes do meio do curso. Agora o curso é lido da Corvus; a conferir |
-| 3.9 | Abrir o programa com a Corvus já com homing | Barra de status: "Stage travel from the controller (mm): X 0 to …, Y …, Z …"; os valores batem com o curso real; as caixas de posição vão até eles | |
+| 3.7 | Pedir posição acima do limite e abaixo de 0 | O movimento para no limite do eixo (o curso lido da Corvus) | 30/12/2026, commit ac07549 (limite fixo de 25 mm nos três eixos): ia de 0 a 25, mas em 25 o eixo ainda estava antes do meio do curso. Com o curso lido da Corvus (commit 58bd714): **OK**, para no limite |
 | 3.8 | Mexer o joystick da Corvus e depois digitar só o Z | X e Y ficam onde o joystick deixou | |
+| 3.9 | Abrir o programa com a Corvus já com homing | Barra de status: "Stage travel from the controller (mm): X 0 to …, Y …, Z …"; os valores batem com o curso real; as caixas de posição vão até eles | **OK** em 30/12/2026 (commit 58bd714) |
 
 ## L4 — Jog contínuo
 
@@ -154,7 +154,7 @@ homing, desligue a Corvus.
 |---|---|---|---|
 | 4.1 | Arrastar com o botão direito: perto e longe do centro | Mais longe = mais rápido; para ao soltar | |
 | 4.2 | Velocity Multiplier no mínimo e no máximo | A velocidade muda | |
-| 4.3 | Slider do Z para cima e para baixo; soltar | Slider para cima sobe o Z, para baixo desce; para ao soltar (antes, mexer o slider fechava o programa) | |
+| 4.3 | Slider do Z para cima e para baixo; soltar | Slider para cima sobe o Z, para baixo desce; para ao soltar (antes, mexer o slider fechava o programa) | **OK** em 30/12/2026 (commit 58bd714) |
 | 4.4 | O movimento é contínuo ou aos solavancos? | Anotar (o programa manda um passo de 0,1 s por vez e espera o anterior terminar) | |
 | 4.5 | Depois do jog, um passo de 1 mm com a seta | Mesma velocidade de antes do jog (a velocidade é restaurada) | |
 | 4.6 | Velocidades máximas (0,4 mm/s XY, 0,16 mm/s Z) | Adequadas? Anote os valores desejados (`maxXYVel`, `maxZVel`) | |
@@ -166,7 +166,7 @@ Ela manda Ctrl-C, que passa à frente da fila de comandos da Corvus, e depois
 
 | # | Passo | Esperado | Resultado / observações |
 |---|---|---|---|
-| 5.1 | Movimento longo (ex.: X de 0 a 20 mm) e botão vermelho no meio | Para na hora; anote quanto andou depois do clique | |
+| 5.1 | Movimento longo (ex.: X de 0 a 20 mm) e botão vermelho no meio | Para na hora; anote quanto andou depois do clique | **OK** em 30/12/2026: para. Distância depois do clique não anotada |
 | 5.2 | O mesmo com a tecla Esc | Igual a 5.1 | |
 | 5.3 | Durante o jog com o slider do Z (Esc) | Para | |
 | 5.4 | Depois da parada: novo movimento | Funciona normalmente | |
