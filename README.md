@@ -132,7 +132,8 @@ current positions as the axis limits, so home the stage again afterwards.
 ### Measuring and marking
 
 - **Lens Magnification** and **Zoom** set the scale
-  (**Calibration Scale**, pixels/µm), see below.
+  (**Calibration Scale**, pixels/µm), see below. They start at 10× and 0.58,
+  the values K was measured with; set them to the objective and zoom in use.
 - **Measurement → Draw**, then drag with the left button on the image: draws
   the line and shows its length in pixels and µm. **Clear** erases it;
   **Save/Load** store the drawing as a transparent PNG.

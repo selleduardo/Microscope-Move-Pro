@@ -43,3 +43,10 @@ def test_scale_follows_capture_width(make_window, qapp):
     w.camThread.cam.frameW = 640.0
     w.CalcCalibrationScale()
     assert w.microcalSpin.value() == pytest.approx(0.5948 * w.lensmagSpin.value() * w.zoomSpin.value() / 2, abs=1e-4)
+
+
+def test_scale_fields_start_at_calibrated_objective(make_window):
+    """The program opens with the objective and zoom K was measured with (10x, 0.58)."""
+    w = make_window()
+    assert (w.lensmagSpin.value(), w.zoomSpin.value()) == (10.0, 0.58)
+    assert w.microcalSpin.value() == pytest.approx(0.5948 * 10 * 0.58, abs=1e-4)
