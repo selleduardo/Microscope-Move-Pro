@@ -1,0 +1,12 @@
+pyserial 3.5, Python 3.15.0, platform win32
+Port COM5 (from C:\Users\esell\Documents\Microscope-Move-Pro\config.ini). Close the microscope program before running this.
+
+Serial ports this PC sees:
+  COM5: USB Serial Port (COM5), FTDI, S/N 5 (VID:PID 0403:6001)  <- FTDI (the Corvus eco USB port is one)
+
+COM5 at 57600 baud:
+  'version': answer b' 4.58\r\n' in 0.01 s, ends with CR LF
+  'identify': answer b'Corvus Eco 1 458 1 200\r\n' in 0.02 s, ends with CR LF
+
+The controller answers on COM5 at 57600 baud, as the program expects.
+Copy this report into docs/TESTES_LABORATORIO.md (Corvus) or send it to the developer.

@@ -90,6 +90,7 @@ branca e "Não está respondendo".
   Python 3.15.0, pyserial 3.5): a Corvus responde em COM5 a 57600 baud,
   `version` e `identify` em 0,01 a 0,02 s. Porta e velocidade estão certas.
   O firmware 4.58 tem `getcaldone` (exige 4.42).
+  Relatório: [sondagens/2026-12-30_corvus_probe.txt](sondagens/2026-12-30_corvus_probe.txt).
 - Em seguida o programa (commit ac07549) abriu e conectou: "Corvus: COM5" e
   LEDs verdes, ou seja, a Corvus respondeu a `-1 getunit` e informou os três
   eixos com homing feito. O travamento não se repetiu; a causa da falta de
