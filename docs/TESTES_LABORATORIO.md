@@ -188,6 +188,8 @@ K = N / (L × objetiva × zoom), com a captura a 1280 px de largura.
   valor padrão do programa a partir deste registro).
 - Conferência com a mesma objetiva e zoom (10×, 0,58), depois de gravar o K:
   os mesmos 3 intervalos (300 µm) mediram 299,15 µm (erro −0,28 %).
+  Imagem (Save Image → All, no tamanho da tela, 830 × 679):
+  [calibracao/2026-12-30_10x_zoom0.58.png](calibracao/2026-12-30_10x_zoom0.58.png).
 - Verificação com outra objetiva ou zoom: comprimento conhecido ____ µm,
   medido ____ µm, erro ____ %.
 - Verificação pelo deslocamento da Corvus: X andou 0,100 mm, o detalhe andou
