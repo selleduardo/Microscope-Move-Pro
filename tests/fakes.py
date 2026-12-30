@@ -8,6 +8,8 @@ import numpy as np
 import serial
 from pystages.exceptions import ConnectionFailure
 
+from hardware.CorvusStage import NoReply
+
 
 class FakeVector:
     def __init__(self, x, y, z):
@@ -18,6 +20,7 @@ class FakeSerial:
     def __init__(self, stage):
         self.stage = stage
         self.is_open = True
+        self.timeout = 3
         self.written = []
 
     def write(self, data):
@@ -38,17 +41,20 @@ class FakeCorvus:
     """
 
     fail_connect = False
+    no_reply = False     # the port opens but nothing answers (wrong baud rate, wrong port)
     caldone = 3          # value of "getcaldone" at connection
     cal_polls = 2        # getcaldone queries before homing reports done (None: never)
     move_polls = 3
     instances = []
 
-    def __init__(self, dev=None, serial_number=None):
+    def __init__(self, dev=None, timeout=None):
         if FakeCorvus.fail_connect:
             try:
                 raise serial.SerialException(f"could not open port '{dev}'")
             except serial.SerialException as e:
                 raise ConnectionFailure() from e
+        if FakeCorvus.no_reply:
+            raise NoReply(f"no answer from the controller within {timeout:g} s")
         self.dev = dev
         self.serial = FakeSerial(self)
         self.sent = []

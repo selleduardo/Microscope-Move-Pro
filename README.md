@@ -72,7 +72,9 @@ are found relative to the program folder.
 
 At start the program connects to the Corvus. If it cannot, it says which port
 it tried and why. The stage controls then stay disabled (red LEDs) until the
-program is restarted with the right port.
+program is restarted with the right port. If the port opens but nothing
+answers, the program gives up after 3 s (`replyTimeout` in
+`src/hardware/CorvusStage.py`) and says so.
 
 If the controller does not report the axes as homed, a dialog asks to home the
 stage. **Homing moves all three axes (X, Y and Z) to both ends of their
@@ -173,6 +175,9 @@ python -m pytest tests
 ```
 
 `scripts/testCorvus.py` only opens the connection to a real controller.
+`scripts/probe_corvus.py` lists the serial ports and checks whether the
+controller answers on one, at 57600 baud and then at the other rates (queries
+only, no motion). Run it with the program closed.
 
 ## Known limitations
 
@@ -194,6 +199,7 @@ python -m pytest tests
 | Problem | What to check |
 |---|---|
 | "Corvus not connected" | Controller on, cable plugged, port in `config.ini` matches Device Manager, no other program (e.g. a terminal) using the port. |
+| "Corvus not connected", "COMx opened, but nothing on it answered" | Run `python scripts/probe_corvus.py`: it shows whether that port is the controller's (FTDI) and at which baud rate it answers, if any. |
 | "Camera not found" | Cable, other programs using the camera, `[camera] index` in `config.ini`. |
 | Stage does not move, LEDs yellow | Stage not homed: File → Home stage. |
 | "Stage is still moving; command ignored" | Wait until the LEDs are green. |
@@ -212,6 +218,7 @@ resources/
   images/            # About-dialog images
 scripts/
   testCorvus.py      # manual connection test for a real Corvus
+  probe_corvus.py    # serial ports and Corvus answer check (with timeouts)
 tests/               # automated tests (fake Corvus and camera)
 docs/
   TESTES_LABORATORIO.md  # lab test checklist (hardware validation)

@@ -10,12 +10,11 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import pytest
-import pystages
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
 import config as app_config
 from fakes import FakeCapture, FakeCorvus
-from hardware import USBCam
+from hardware import CorvusStage, USBCam
 
 
 @pytest.fixture(scope="session")
@@ -62,13 +61,14 @@ def dialogs(monkeypatch):
 def devices(monkeypatch):
     """Fake Corvus and camera, reset for each test."""
     FakeCorvus.fail_connect = False
+    FakeCorvus.no_reply = False
     FakeCorvus.caldone = 3
     FakeCorvus.cal_polls = 2
     FakeCorvus.move_polls = 3
     FakeCorvus.instances = []
     FakeCapture.working = True
     FakeCapture.instances = []
-    monkeypatch.setattr(pystages.corvus, "Corvus", FakeCorvus)
+    monkeypatch.setattr(CorvusStage, "CorvusLink", FakeCorvus)
     monkeypatch.setattr(USBCam.cv2, "VideoCapture", FakeCapture)
     return FakeCorvus, FakeCapture
 

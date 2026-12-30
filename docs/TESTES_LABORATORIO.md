@@ -40,8 +40,14 @@ validação do relatório técnico.
 | Objetivas disponíveis | |
 | Padrão de calibração (régua micrométrica: divisão em µm) | |
 
-Para ler o firmware e o estado de calibração sem abrir a interface (troque
-`COM5` pela porta):
+Para conferir a porta e ler o firmware e o modelo sem abrir a interface:
+`python scripts/probe_corvus.py` (porta do `config.ini`) ou
+`python scripts/probe_corvus.py --port COM5 --out corvus_probe.txt`. Ela lista
+as portas seriais, manda só `version` e `identify` e não trava se nada responder.
+
+Depois que a sondagem der certo, o comando abaixo lê também o estado de
+calibração (troque `COM5` pela porta). Ele usa o `pystages` direto, sem
+timeout: se a Corvus não responder, fica parado para sempre (Ctrl-C para sair).
 
 ```
 python -c "import pystages; c = pystages.Corvus('COM5'); print('version', c.send_receive('version')); print('identify', c.send_receive('identify')); print('getcaldone', [c.send_receive(f'{a} getcaldone') for a in (1, 2, 3)]); c.serial.close()"
@@ -71,6 +77,19 @@ exposição, ganho nem balanço de branco.
   (`readComplexProperty` em `cap_msmf.cpp`). Pelo DSHOW ele lê o valor atual.
 - Cor: a conferir nas imagens de `probe_frames`.
 
+### Corvus no Windows (30/12/2026)
+
+Com a câmera funcionando, ao conectar a Corvus o programa abria com a janela
+branca e "Não está respondendo".
+
+- Causa no programa: o `pystages` abre a porta sem timeout e espera a resposta
+  de `-1 getunit` para sempre. Isso acontecia antes do Qt desenhar a janela.
+  Corrigido: cada pergunta espera no máximo 3 s (`replyTimeout`), a janela é
+  desenhada antes da conexão e, sem resposta, aparece o aviso de L1.
+- Por que a Corvus não respondeu: a conferir com `scripts/probe_corvus.py`
+  (porta errada, Corvus desligada com o conversor USB ainda alimentado, ou
+  velocidade diferente de 57600 baud).
+
 ## L1 — Conexão e configuração
 
 | # | Passo | Esperado | Resultado / observações |
@@ -79,7 +98,8 @@ exposição, ganho nem balanço de branco.
 | 1.2 | Porta correta no `config.ini` | Barra de status "Corvus: COMx"; LEDs verdes (ou amarelos, pedindo homing) | |
 | 1.3 | Porta errada no `config.ini` | Aviso "Corvus not connected" com a porta e o erro; LEDs vermelhos; o programa continua aberto | |
 | 1.4 | Corvus desligada ou cabo solto ao abrir | Mesmo aviso de 1.3 | |
-| 1.5 | Fechar o programa e abrir de novo | Conecta de novo (a porta foi liberada) | |
+| 1.5 | A porta abre mas a Corvus não responde (Corvus desligada com o USB ligado, ou outro aparelho na porta) | Janela desenhada, "Corvus: connecting (COMx)..." na barra de status por até ~3 s, depois aviso "Corvus not connected" com "COMx opened, but nothing on it answered"; LEDs vermelhos; o programa continua aberto | |
+| 1.6 | Fechar o programa e abrir de novo | Conecta de novo (a porta foi liberada) | |
 
 ## L2 — Homing
 

@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 from threading import Thread, Lock
 from PyQt6 import uic
-from PyQt6.QtCore import Qt, QTimer, QPoint, QRectF, QDir
+from PyQt6.QtCore import Qt, QTimer, QPoint, QRectF, QDir, QEventLoop
 from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox, QLabel, QColorDialog
 from PyQt6.QtGui import QIcon, QPixmap, QImage, QColor, QCursor, QTransform, QPainter, QBrush, QPolygon, QFont, QTextOption, QAction, QKeySequence, QShortcut
 
@@ -380,7 +380,15 @@ class MainWindow(FormUI, WindowUI):
 
     def InitializeDevices(self):
         port = self.config.get("corvus", "port", fallback="COM5")
-        self.motors = CorvusStage.Corvus(port)
+        # The window is shown but the event loop has not started yet: draw it
+        # now, so it is not left white while the controller is contacted.
+        self.stageLabel.setText(f"Corvus: connecting ({port})...")
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+        try:
+            self.motors = CorvusStage.Corvus(port)
+        finally:
+            QApplication.restoreOverrideCursor()
         if not self.motors.connected:
             self.SetStageLeds("red")
             self.stageLabel.setText(f"Corvus: not connected ({port})")
@@ -389,6 +397,7 @@ class MainWindow(FormUI, WindowUI):
                                 f"{self.motors.error}\n\n"
                                 "Check that the controller is on and the cable is connected, and that the "
                                 f"port is right in:\n{CONFIG_FILE}\n\n"
+                                "scripts/probe_corvus.py lists the serial ports and tests the controller.\n\n"
                                 "Then restart the program. The stage controls are disabled.")
             return
 
