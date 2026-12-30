@@ -15,7 +15,7 @@ validação do relatório técnico.
 |---|---|---|---|
 | L0 | Registro do ambiente | 30/12/2026 | Em andamento |
 | L1 | Conexão e configuração | 30/12/2026 | Em andamento |
-| L2 | Homing | | Pendente |
+| L2 | Homing | | Pendente: a correção do homing fica para outra etapa (30/12/2026) |
 | L3 | Movimentos | 30/12/2026 | Em andamento |
 | L4 | Jog contínuo | 30/12/2026 | Em andamento |
 | L5 | Parada de emergência | 30/12/2026 | Em andamento |
@@ -120,6 +120,11 @@ diálogo diga que funcionam. Além disso, o Ctrl-C só interromperia o comando
 em execução: o `rm`, que já está na fila, começaria logo depois. Para parar o
 homing, desligue a Corvus.
 
+**A correção fica para outra etapa do projeto (decisão de 30/12/2026).** Até
+lá, o diálogo de homing e o guia do programa avisam que ele não pode ser
+parado pelo programa. Não desligue a Corvus durante os outros testes: ela perde
+o homing ao ser desligada, e sem homing os controles ficam desabilitados.
+
 | # | Passo | Esperado | Resultado / observações |
 |---|---|---|---|
 | 2.1 | Ligar a Corvus sem homing e abrir o programa | Diálogo de homing com OK/Cancelar | |
@@ -172,7 +177,7 @@ Ela manda Ctrl-C, que passa à frente da fila de comandos da Corvus, e depois
 | 5.3 | Durante o jog com o slider do Z (Esc) | Para | |
 | 5.4 | Depois da parada: novo movimento | Funciona normalmente | |
 | 5.5 | Cabo USB solto e botão vermelho | Aviso "Stop failed" | |
-| 5.6 | (Só se for seguro) parada durante o homing | Aviso "Homing interrupted"; é preciso refazer o homing (o manual diz que os limites mudam) | |
+| 5.6 | (Só se for seguro) parada durante o homing | Aviso "Homing interrupted"; é preciso refazer o homing (o manual diz que os limites mudam) | **Não fazer nesta versão:** o programa não consegue parar o homing (ver L2); fica para a etapa da correção |
 
 ## L6 — Calibração µm/pixel
 

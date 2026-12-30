@@ -89,6 +89,12 @@ Cancel leaves the stage still and the controls disabled (yellow LEDs). Use
 **File → Home stage…** to home later. LEDs: green = ready, yellow =
 moving/not homed, red = not connected or homing failed.
 
+**The program cannot stop homing.** The controller does not take commands
+while `cal` and `rm` run (Venus-1 manual), so the red button and Esc do
+nothing and the window does not respond until homing ends. To stop it, switch
+off the Corvus. The controller then loses the homing. Making homing stoppable
+is left for a later stage of the project (decision of 30/12/2026).
+
 ### Camera
 
 **Start Capture** opens the camera and shows the live image. **Stop Capture**
@@ -126,8 +132,8 @@ moving is ignored, and the status bar says so.
 The **red button** or the **Esc** key stops all axes immediately. It sends
 Ctrl-C to the controller, which bypasses the controller's command queue, and
 then `abort`. It is a software stop: keep the controller's own stop/power switch
-within reach. If the stop is pressed during homing, the controller takes the
-current positions as the axis limits, so home the stage again afterwards.
+within reach. It does not work during homing (see
+[Start-up and homing](#start-up-and-homing)).
 
 ### Measuring and marking
 
@@ -194,6 +200,9 @@ only, no motion). Run it with the program closed.
 
 - Scale calibration (K) was measured only with the 10× objective at zoom 0.58
   (see above).
+- Homing cannot be stopped from the program; switch off the Corvus to stop it.
+  Fixing this is left for a later stage (see
+  [Start-up and homing](#start-up-and-homing)).
 - Jog speeds and homing timeout are not yet checked on the real stage. Reading
   the travel from the controller is not yet confirmed on it either.
 - Moves are sent without waiting and one at a time, and the stop uses Ctrl-C.

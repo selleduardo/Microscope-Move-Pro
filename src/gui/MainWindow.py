@@ -444,8 +444,12 @@ class MainWindow(FormUI, WindowUI):
             "Before continuing, make sure the objective cannot touch the sample or the stage "
             "anywhere along the full travel of the three axes (move it away if needed), and "
             "do not touch the stage while it moves.\n\n"
-            "OK starts homing; the red button or Esc stops it. Cancel keeps the stage still, and "
-            "the stage controls stay disabled until you choose File > Home stage.")
+            "This version of the program CANNOT STOP HOMING: the controller does not take "
+            "commands until both moves are done, so the red button and Esc do nothing and the "
+            "window does not respond meanwhile. To stop homing, switch off the Corvus "
+            "(it then loses the homing).\n\n"
+            "OK starts homing. Cancel keeps the stage still, and the stage controls stay disabled "
+            "until you choose File > Home stage.")
         box.setStandardButtons(QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel)
         box.setDefaultButton(QMessageBox.StandardButton.Cancel)
         if box.exec() != QMessageBox.StandardButton.Ok:
@@ -455,7 +459,7 @@ class MainWindow(FormUI, WindowUI):
 
         self.homing = True
         self.SetStageLeds("yellow")
-        self.statusbar.showMessage("Homing... (red button or Esc stops the stage)")
+        self.statusbar.showMessage("Homing... (the program cannot stop it: switch off the Corvus to stop)")
         try:
             ok, msg = self.motors.HomeAll(idle=QApplication.processEvents)
         finally:
@@ -1310,7 +1314,8 @@ class MainWindow(FormUI, WindowUI):
                      "<p><b>Measure:</b> Measurement &gt; Draw, then drag with the left button. "
                      "The scale depends on Lens Magnification, Zoom and the calibration in config.ini.</p>"
                      "<p><b>Markers:</b> choose a shape, Place, then click on the image.</p>"
-                     "<p><b>Homing:</b> File &gt; Home stage. All axes travel to both limit switches.</p>"
+                     "<p><b>Homing:</b> File &gt; Home stage. All axes travel to both limit switches. "
+                     "The program cannot stop homing; to stop it, switch off the Corvus.</p>"
                      f"<p>Settings: {CONFIG_FILE}<br>Full guide: README.md in the program folder.</p>")
 
         about = QMessageBox()
@@ -1384,7 +1389,7 @@ class MainWindow(FormUI, WindowUI):
 
     def closeEvent(self, event):
         if self.homing:
-            self.statusbar.showMessage("Homing in progress: stop it (red button or Esc) before closing.", 5000)
+            self.statusbar.showMessage("Homing in progress: wait until it ends before closing.", 5000)
             event.ignore()
             return
         self.CloseDevices()
