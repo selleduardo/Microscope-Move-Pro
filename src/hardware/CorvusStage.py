@@ -111,6 +111,9 @@ class Corvus:
     fallbackLimit = 25  # mm, travel used on every axis if the controller's limits cannot be read
     maxXYVel = 0.4  # mm/s, jog speed scale for X/Y
     maxZVel = 0.16  # mm/s, jog speed scale for Z
+    # Sign of the controller's Z for "up". On the lab microscope +Z moves the
+    # stage down (30/12/2026), so Z Up and the Z slider pushed up send -Z.
+    zUpSign = -1
     jogInterval = 0.1  # s, fixed tick used for continuous jog (matches UI poll rate)
     homingTimeout = 300  # s, maximum time for cal + rm on all axes - adjust in the lab
     replyTimeout = 3  # s, longest wait for the answer to a query before giving up

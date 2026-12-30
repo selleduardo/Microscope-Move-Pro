@@ -718,11 +718,11 @@ class MainWindow(FormUI, WindowUI):
 
     def MoveZUp(self):
         if self.motors.zOK:
-            self.StepMove(3, self.zStepSpin.value(), self.zOK)
+            self.StepMove(3, self.motors.zUpSign * self.zStepSpin.value(), self.zOK)
 
     def MoveZDown(self):
         if self.motors.zOK:
-            self.StepMove(3, -self.zStepSpin.value(), self.zOK)
+            self.StepMove(3, -self.motors.zUpSign * self.zStepSpin.value(), self.zOK)
 
     def OnXPosChanged(self):
         self.RequestAbsoluteMove(1)
@@ -841,7 +841,9 @@ class MainWindow(FormUI, WindowUI):
         self.getcontposTimer.start()
 
     def OnZSliderChanged(self):
-        self.motors.CalculateContParams(3, self.zSlider.value()/1000.0, 0.008875*np.exp(0.04721*self.multiDial.value()))
+        # Slider up (positive) means Z up.
+        amp = self.motors.zUpSign * self.zSlider.value() / 1000.0
+        self.motors.CalculateContParams(3, amp, 0.008875*np.exp(0.04721*self.multiDial.value()))
         self.movZTimer.setInterval(int(round(self.motors.zWait*1000)))
 
     def OnZSliderRelease(self):

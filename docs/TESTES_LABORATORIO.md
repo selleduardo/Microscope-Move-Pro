@@ -138,7 +138,7 @@ homing, desligue a Corvus.
 
 | # | Passo | Esperado | Resultado / observações |
 |---|---|---|---|
-| 3.1 | Setas X/Y/Z com passo de 0,1 mm, nos dois sentidos | Cada eixo anda 0,1 mm (leitura na interface); anote o sentido do movimento **na imagem** | 30/12/2026: anda com as setas; distância e sentido na imagem a anotar |
+| 3.1 | Setas X/Y/Z com passo de 0,1 mm, nos dois sentidos | Cada eixo anda 0,1 mm (leitura na interface); anote o sentido do movimento **na imagem**; Z Up sobe e Z Down desce | 30/12/2026: anda com as setas; distância e sentido na imagem a anotar. Z estava invertido (Z Up descia, Z Down subia): +Z da Corvus desce. Corrigido com `zUpSign = -1`; a conferir |
 | 3.2 | Clicar duas vezes rápido na mesma seta | O segundo clique é ignorado ("Stage is still moving") | |
 | 3.3 | Digitar uma posição em X e dar Enter | Vai à posição; Y e Z não mudam | 30/12/2026: vai à posição digitada |
 | 3.4 | Go To numa posição salva (diferente nos 3 eixos) | **Os três eixos** chegam ao alvo (pela leitura do código e do manual, na versão anterior cada comando desfazia o anterior; não foi visto no hardware) | |
@@ -154,7 +154,7 @@ homing, desligue a Corvus.
 |---|---|---|---|
 | 4.1 | Arrastar com o botão direito: perto e longe do centro | Mais longe = mais rápido; para ao soltar | |
 | 4.2 | Velocity Multiplier no mínimo e no máximo | A velocidade muda | |
-| 4.3 | Slider do Z para cima e para baixo; soltar | Mexe o Z e para ao soltar (antes, mexer o slider fechava o programa) | |
+| 4.3 | Slider do Z para cima e para baixo; soltar | Slider para cima sobe o Z, para baixo desce; para ao soltar (antes, mexer o slider fechava o programa) | |
 | 4.4 | O movimento é contínuo ou aos solavancos? | Anotar (o programa manda um passo de 0,1 s por vez e espera o anterior terminar) | |
 | 4.5 | Depois do jog, um passo de 1 mm com a seta | Mesma velocidade de antes do jog (a velocidade é restaurada) | |
 | 4.6 | Velocidades máximas (0,4 mm/s XY, 0,16 mm/s Z) | Adequadas? Anote os valores desejados (`maxXYVel`, `maxZVel`) | |

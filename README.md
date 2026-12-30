@@ -99,15 +99,17 @@ write it in `config.ini`. Flip H / Flip V mirror the displayed image only.
 ### Moving the stage
 
 - **Arrow buttons** (`Y ↑`, `← X`, `X →`, `Y ↓`, `Z Up`, `Z Down`): one step of
-  the size in the step boxes next to them (mm).
+  the size in the step boxes next to them (mm). On the lab stage the
+  controller's +Z moves down, so `Z Up` lowers the Z position number
+  (`zUpSign` in `src/hardware/CorvusStage.py`).
 - **X/Y/Z Pos. (mm)** boxes: type a position and press Enter to go there.
 - **Double click** on the image: moves the stage so that the clicked point goes
   to the centre of the image (uses the calibration scale).
 - **Right button drag** on the image: continuous movement (jog). The cursor
   jumps to the centre; the further you drag, the faster it moves. Release to
   stop.
-- **Z slider**: continuous Z movement; the further from the middle, the faster.
-  Release to stop.
+- **Z slider**: continuous Z movement, up when pushed up; the further from the
+  middle, the faster. Release to stop.
 - **Velocity Multiplier** dial: scales the jog speed (exponential, about 1% to
   100% of the maximum jog speed).
 - **Saved positions**: type a name in the box and press Enter to store the

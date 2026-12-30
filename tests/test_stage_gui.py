@@ -142,7 +142,7 @@ def test_z_slider_jog(make_window, stage, qapp, slot_errors):
     w.zSlider.sliderMoved.emit(500)
     assert w.movZTimer.interval() == 100
     w.MoveZCont()
-    assert xyz(s.moves()[-1])[2] > 0
+    assert xyz(s.moves()[-1])[2] < 0  # slider up = Z up = -Z on the controller
     w.zSlider.sliderReleased.emit()
     assert not w.movZTimer.isActive()
     assert w.zSlider.value() == 0
@@ -276,3 +276,15 @@ def test_homing_reads_travel(make_window, devices, dialogs, stage, qapp):
     assert led_is(w.xOK, "green")
     assert stage().sent.count("getlimit") == 1  # only after homing, not before
     assert w.yPosSpin.maximum() == 80.0
+
+
+def test_z_buttons_follow_z_up_sign(make_window, stage, qapp):
+    """On the lab stage the controller's +Z goes down: Z Up must send -Z."""
+    w = make_window()
+    s = stage()
+    w.zStepSpin.setValue(0.5)
+    w.MoveZUp()
+    assert xyz(s.moves()[-1]) == [0.0, 0.0, -500.0]
+    poll_until_stopped(w, qapp)
+    w.MoveZDown()
+    assert xyz(s.moves()[-1]) == [0.0, 0.0, 500.0]
