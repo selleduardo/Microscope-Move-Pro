@@ -35,7 +35,7 @@ validação do relatório técnico.
 | Firmware da Corvus (comando `version`) | |
 | Modelo da Corvus (comando `identify`) | |
 | Porta COM | |
-| Câmera (modelo, resolução capturada) | |
+| Câmera (modelo, resolução capturada) | The Imaging Source DFK 23U445, nº de série 8410454; 1280×960 |
 | Objetivas disponíveis | |
 | Padrão de calibração (régua micrométrica: divisão em µm) | |
 
