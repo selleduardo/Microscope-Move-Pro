@@ -33,10 +33,10 @@ gain = 174
 [calibration]
 # Scale: pixels per micrometre = px_per_um_per_mag * objective * zoom, for
 # images captured at 1280 px width.
-# 0.1498 is a PROVISIONAL value inherited from the old PAXCam formula
-# (1280 * 1.52 / 12986). Replace it with the value measured with a stage
-# micrometer (see README, "Scale calibration").
-px_per_um_per_mag = 0.1498
+# 0.5948 was measured on 30/12/2026 with a 0.1 mm stage micrometer: 300 um
+# = 1035 px with the 10x objective at zoom 0.58. Not yet checked with other
+# objectives or zoom values (see README, "Scale calibration").
+px_per_um_per_mag = 0.5948
 """
 
 

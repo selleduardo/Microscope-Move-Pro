@@ -8,7 +8,8 @@ draws a scale bar, saves images and stores stage positions.
 > **Status:** the program runs, but the parts that depend on the hardware have
 > not all been validated yet. See [Known limitations](#known-limitations) and
 > the lab test checklist in `docs/TESTES_LABORATORIO.md`. In particular, the
-> **image scale (µm/pixel) is provisional** until it is calibrated.
+> **image scale (µm/pixel)** was measured with the 10× objective at zoom 0.58
+> only; other objectives and zoom values are not yet checked.
 
 ## Requirements
 
@@ -49,7 +50,7 @@ each PC and is not stored in git.
 | `[camera] index` | `1` | OpenCV camera index. On the lab PC the microscope camera is 1 because a webcam takes 0. If the wrong camera opens or none does, try the other index. |
 | `[camera] exposure` | `-4` | Exposure applied every time the camera opens: 2^value seconds, -13 to -3 (-4 = 1/16 s). |
 | `[camera] gain` | `174` | Gain applied every time the camera opens, in camera units: 174 (minimum, least noise) to 1023. |
-| `[calibration] px_per_um_per_mag` | `0.1498` | Scale constant K, see [Scale calibration](#scale-calibration). **Provisional.** |
+| `[calibration] px_per_um_per_mag` | `0.5948` | Scale constant K, see [Scale calibration](#scale-calibration). Measured at 10×, zoom 0.58. |
 
 The travel of each axis is read from the controller (`getlimit`) once the
 stage is homed: homing sets it at the limit switches. The status bar shows it
@@ -151,9 +152,12 @@ with any problem report.
 ## Scale calibration
 
 The scale is `pixels/µm = K × objective magnification × zoom`, for images
-captured 1280 px wide (it is adjusted automatically for other widths). The
-current K = 0.1498 comes from the formula of the old camera and **has not been
-measured for this camera**. To calibrate:
+captured 1280 px wide (it is adjusted automatically for other widths).
+K = 0.5948 was measured on 30/12/2026 with a 0.1 mm stage micrometer: 3
+intervals (300 µm) were 1035 px with the 10× objective at zoom 0.58. Measured
+again with that K, the same 300 µm read 299.15 µm (−0.3 %). Other objectives
+and zoom values are not yet checked. The value used before (0.1498, from the
+old camera) was about 4 times too small. To calibrate again:
 
 1. Put a stage micrometer (calibration slide) under the objective and focus.
 2. Set **Lens Magnification** and **Zoom** to the real values.
@@ -187,7 +191,8 @@ only, no motion). Run it with the program closed.
 
 ## Known limitations
 
-- Scale calibration (K) is provisional until measured (see above).
+- Scale calibration (K) was measured only with the 10× objective at zoom 0.58
+  (see above).
 - Jog speeds and homing timeout are not yet checked on the real stage. Reading
   the travel from the controller is not yet confirmed on it either.
 - Moves are sent without waiting and one at a time, and the stop uses Ctrl-C.

@@ -1276,7 +1276,7 @@ class MainWindow(FormUI, WindowUI):
         (K is given for 1280 px). K comes from config.ini [calibration]; see
         README, "Scale calibration".
         """
-        k = self.config.getfloat("calibration", "px_per_um_per_mag", fallback=0.1498)
+        k = self.config.getfloat("calibration", "px_per_um_per_mag", fallback=0.5948)
         width = CALIBRATION_WIDTH
         if self.camOpen and self.camThread is not None and self.camThread.cam.frameW > 0:
             width = self.camThread.cam.frameW
