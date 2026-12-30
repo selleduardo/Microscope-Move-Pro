@@ -18,14 +18,15 @@ Options:
     --index N          OpenCV camera index (same as [camera] index in config.ini).
     --backend NAME     auto, dshow, msmf, v4l2 or all (default: all that exist here).
     --out FILE         also write the report to FILE.
-    --save-frames DIR  save one PNG per distinct delivered size. Point the camera at
+    --save-frames DIR  save the default-mode frame and one PNG per distinct delivered size. Point the camera at
                        the same micrometer slide for all of them: if a smaller mode
                        shows the same field of view it is scaled or binned; if it
                        shows only the centre it is a crop (ROI), and the width/1280
                        scaling of the calibration would be wrong for it.
 
 What the report means:
-  * "delivered" is the shape of a frame returned by read(); it is the truth.
+  * "delivered" is the shape of a frame returned by read(). MSMF may resize in
+    software, so an "exact" size is not proof of a native camera mode.
   * The largest delivered size is the camera's largest mode as seen through that
     backend/driver. It is the sensor's native size only if the datasheet agrees
     and the image is sharp at 1:1 (an interpolated mode looks soft).
@@ -34,6 +35,7 @@ What the report means:
 """
 
 import argparse
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -54,12 +56,37 @@ BACKENDS = {
     "v4l2": getattr(cv2, "CAP_V4L2", None),
 }
 
-lines = []
+out_file = None
 
 
 def say(text=""):
-    print(text)
-    lines.append(text)
+    """Print a line and write it to --out at once, so a crash or a stuck camera loses nothing."""
+    print(text, flush=True)
+    if out_file is not None:
+        with open(out_file, "a", encoding="utf-8") as f:
+            f.write(text + "\n")
+
+
+def short_error(error):
+    return " ".join(str(error).split())[-160:]
+
+
+def list_windows_cameras():
+    """Names of the cameras Windows sees now. Their order is NOT the OpenCV index."""
+    if sys.platform != "win32":
+        return
+    command = ("Get-PnpDevice -PresentOnly -Class Camera,Image -ErrorAction SilentlyContinue | "
+               "ForEach-Object { $_.Class + ' | ' + $_.Status + ' | ' + $_.FriendlyName }")
+    try:
+        result = subprocess.run(["powershell", "-NoProfile", "-Command", command],
+                                capture_output=True, text=True, errors="replace", timeout=30)
+        names = [n.strip() for n in result.stdout.splitlines() if n.strip()]
+    except (OSError, subprocess.SubprocessError) as error:
+        names = [f"could not list them: {short_error(error)}"]
+    say("Cameras Windows sees (this order is not the OpenCV index):")
+    for name in names or ["none found"]:
+        say(f"  {name}")
+    say()
 
 
 def fourcc_text(value):
@@ -71,7 +98,8 @@ def fourcc_text(value):
 
 
 def read_frame(cam, discard=2):
-    """Read a few frames and return the last good one (the first ones are often stale)."""
+    """Read a few frames and return the last good one (the first ones are often stale).
+    May raise cv2.error: the MSMF backend does it for some sizes."""
     frame = None
     for _ in range(discard + 1):
         ok, f = cam.read()
@@ -97,9 +125,22 @@ def measure_fps(cam, n=15):
     return got / elapsed if elapsed > 0 and got else 0.0
 
 
+def open_camera(index, api):
+    return cv2.VideoCapture(index) if api == BACKENDS["auto"] else cv2.VideoCapture(index, api)
+
+
+def save_frame(save_dir, name, frame):
+    if save_dir is None:
+        return
+    save_dir.mkdir(parents=True, exist_ok=True)
+    path = save_dir / f"{name}.png"
+    if not cv2.imwrite(str(path), frame):
+        say(f"  could not save {path}")
+
+
 def probe(index, name, api, save_dir):
     say(f"=== backend: {name} ===")
-    cam = cv2.VideoCapture(index) if api == BACKENDS["auto"] else cv2.VideoCapture(index, api)
+    cam = open_camera(index, api)
     if not cam.isOpened():
         say(f"  could not open camera index {index} with this backend")
         cam.release()
@@ -109,45 +150,66 @@ def probe(index, name, api, save_dir):
         backend_name = cam.getBackendName()
     except Exception:
         backend_name = "?"
-    first = read_frame(cam)
+    say(f"  OpenCV backend in use: {backend_name}")
+    try:
+        first = read_frame(cam)
+    except cv2.error as error:
+        say(f"  OpenCV error reading the default mode: {short_error(error)}")
+        first = None
     w0 = int(cam.get(cv2.CAP_PROP_FRAME_WIDTH))
     h0 = int(cam.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    say(f"  OpenCV backend in use: {backend_name}")
     say(f"  default mode reported: {w0} x {h0}, {cam.get(cv2.CAP_PROP_FPS):.1f} fps, "
         f"fourcc {fourcc_text(cam.get(cv2.CAP_PROP_FOURCC))}")
-    if first is None:
-        say("  no frame could be read in the default mode")
-        cam.release()
-        return None
-    say(f"  default mode delivered: {first.shape[1]} x {first.shape[0]} px, dtype {first.dtype}, "
-        f"{'grey image (monochrome camera?)' if is_grey(first) else 'colour image'}")
+    say(f"  as found (only read, 0 or -1 can mean 'not supported'): "
+        f"exposure {cam.get(cv2.CAP_PROP_EXPOSURE):g}, auto exposure {cam.get(cv2.CAP_PROP_AUTO_EXPOSURE):g}, "
+        f"gain {cam.get(cv2.CAP_PROP_GAIN):g}, white balance {cam.get(cv2.CAP_PROP_WB_TEMPERATURE):g}, "
+        f"auto white balance {cam.get(cv2.CAP_PROP_AUTO_WB):g}")
 
     delivered = {}
-    for w, h in CANDIDATES:
-        cam.set(cv2.CAP_PROP_FRAME_WIDTH, w)
-        cam.set(cv2.CAP_PROP_FRAME_HEIGHT, h)
-        frame = read_frame(cam)
-        rep = (int(cam.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cam.get(cv2.CAP_PROP_FRAME_HEIGHT)))
-        if frame is None:
-            say(f"  asked {w:>4} x {h:<4} -> no frame (reported {rep[0]} x {rep[1]})")
-            continue
-        got = (frame.shape[1], frame.shape[0])
-        status = "exact" if got == (w, h) else "NOT granted"
-        say(f"  asked {w:>4} x {h:<4} -> delivered {got[0]:>4} x {got[1]:<4} ({status}; reported {rep[0]} x {rep[1]})")
-        if got not in delivered:
-            delivered[got] = (frame.copy(), measure_fps(cam))
+    if first is None:
+        say("  no frame could be read in the default mode")
+    else:
+        say(f"  default mode delivered: {first.shape[1]} x {first.shape[0]} px, dtype {first.dtype}, "
+            f"{'grey image (monochrome camera?)' if is_grey(first) else 'colour image'}, "
+            f"mean brightness {first.mean():.0f} of 255")
+        save_frame(save_dir, f"{name}_default_{first.shape[1]}x{first.shape[0]}", first)
 
-    # Put the camera back in the mode it had when we started.
-    cam.set(cv2.CAP_PROP_FRAME_WIDTH, w0)
-    cam.set(cv2.CAP_PROP_FRAME_HEIGHT, h0)
+    for w, h in CANDIDATES:
+        try:
+            cam.set(cv2.CAP_PROP_FRAME_WIDTH, w)
+            cam.set(cv2.CAP_PROP_FRAME_HEIGHT, h)
+            frame = read_frame(cam)
+            rep = (int(cam.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cam.get(cv2.CAP_PROP_FRAME_HEIGHT)))
+            if frame is None:
+                say(f"  asked {w:>4} x {h:<4} -> no frame (reported {rep[0]} x {rep[1]})")
+                continue
+            got = (frame.shape[1], frame.shape[0])
+            status = "exact" if got == (w, h) else "NOT granted"
+            say(f"  asked {w:>4} x {h:<4} -> delivered {got[0]:>4} x {got[1]:<4} ({status}; reported {rep[0]} x {rep[1]})")
+            if got not in delivered:
+                save_frame(save_dir, f"{name}_{got[0]}x{got[1]}", frame)
+                delivered[got] = 0.0
+                delivered[got] = measure_fps(cam)
+        except cv2.error as error:
+            say(f"  asked {w:>4} x {h:<4} -> OpenCV error: {short_error(error)}")
+            # The stream may be left in a bad state: start again for the next size.
+            cam.release()
+            cam = open_camera(index, api)
+            if not cam.isOpened():
+                say("  the camera did not open again after the error; stopping this backend")
+                break
+
+    if cam.isOpened():
+        # Put the camera back in the mode it had when we started.
+        cam.set(cv2.CAP_PROP_FRAME_WIDTH, w0)
+        cam.set(cv2.CAP_PROP_FRAME_HEIGHT, h0)
     cam.release()
 
+    if first is None and not delivered:
+        return None
     say("  distinct sizes delivered (measured fps is approximate):")
-    for (w, h), (frame, fps) in sorted(delivered.items()):
+    for (w, h), fps in sorted(delivered.items()):
         say(f"    {w} x {h}   ~{fps:.1f} fps   {w * h / 1e6:.2f} Mpx")
-        if save_dir is not None:
-            save_dir.mkdir(parents=True, exist_ok=True)
-            cv2.imwrite(str(save_dir / f"{name}_{w}x{h}.png"), frame)
     if delivered:
         w, h = max(delivered, key=lambda s: s[0] * s[1])
         say(f"  largest size delivered: {w} x {h} ({w * h / 1e6:.2f} Mpx)")
@@ -155,6 +217,7 @@ def probe(index, name, api, save_dir):
 
 
 def main():
+    global out_file
     parser = argparse.ArgumentParser(description="Probe the resolutions a camera really delivers.")
     parser.add_argument("--index", type=int, default=0)
     parser.add_argument("--backend", default="all", choices=["all", "auto", "dshow", "msmf", "v4l2"])
@@ -162,9 +225,14 @@ def main():
     parser.add_argument("--save-frames", type=Path, default=None, metavar="DIR")
     args = parser.parse_args()
 
+    if args.out is not None:
+        args.out.write_text("", encoding="utf-8")
+        out_file = args.out
+
     say(f"OpenCV {cv2.__version__}, Python {sys.version.split()[0]}, platform {sys.platform}")
     say(f"Camera index {args.index}. Close the microscope program before running this.")
     say()
+    list_windows_cameras()
 
     names = list(BACKENDS) if args.backend == "all" else [args.backend]
     any_ok = False
@@ -182,7 +250,6 @@ def main():
     say("Write the model, the serial number and these results in docs/TESTES_LABORATORIO.md (L0).")
 
     if args.out is not None:
-        args.out.write_text("\n".join(lines) + "\n", encoding="utf-8")
         print(f"\nReport written to {args.out}")
     return 0 if any_ok else 1
 

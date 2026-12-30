@@ -13,7 +13,7 @@ validação do relatório técnico.
 
 | Item | Assunto | Data | Resultado |
 |---|---|---|---|
-| L0 | Registro do ambiente | | Pendente |
+| L0 | Registro do ambiente | 30/12/2026 | Em andamento |
 | L1 | Conexão e configuração | | Pendente |
 | L2 | Homing | | Pendente |
 | L3 | Movimentos | | Pendente |
@@ -27,15 +27,16 @@ validação do relatório técnico.
 
 | Dado | Valor |
 |---|---|
-| Data / operador | |
-| Commit do programa (`git rev-parse --short HEAD`) | |
+| Data / operador | 30/12/2026 (sondagem da câmera) / Eduardo Sell Gonçalves |
+| Commit do programa (`git rev-parse --short HEAD`) | 6dc8e5e (branch probe-camera), com `scripts/probe_camera.py` modificado |
 | Windows (versão) | |
-| Python (`python --version`) | |
+| Python (`python --version`) | 3.12.16 (Anaconda, ambiente `microscope`); OpenCV 5.1.0 |
 | Pacotes (`pip freeze > requirements-tested.txt`) | arquivo gerado? |
 | Firmware da Corvus (comando `version`) | |
 | Modelo da Corvus (comando `identify`) | |
 | Porta COM | |
-| Câmera (modelo, resolução capturada) | The Imaging Source DFK 23U445, nº de série 8410454; 1280×960 |
+| Câmera (modelo, resolução capturada) | The Imaging Source DFK 23U445, nº de série 8410454; 1280×960. No Windows: **índice 1** no OpenCV (o 0 é a webcam HD Pro Webcam C920) |
+| Driver da câmera (Gerenciador de Dispositivos: fornecedor e versão) | |
 | Objetivas disponíveis | |
 | Padrão de calibração (régua micrométrica: divisão em µm) | |
 
@@ -48,6 +49,27 @@ python -c "import pystages; c = pystages.Corvus('COM5'); print('version', c.send
 
 `getcaldone` exige firmware 4.42 ou mais novo. O programa usa esse comando para
 saber se o homing já foi feito.
+
+### Sondagem da câmera no Windows (30/12/2026)
+
+`scripts/probe_camera.py --index 1`, OpenCV 5.1.0. A sondagem não altera
+exposição, ganho nem balanço de branco.
+
+| | auto (= MSMF, o que o programa usa) | DSHOW |
+|---|---|---|
+| Tamanho padrão entregue | 1280×960 | 1280×960 |
+| Outros tamanhos pedidos (14) | Nenhum aceito; vem sempre 1280×960 | Nenhum aceito; vem sempre 1280×960 |
+| FPS medido | ~16,3 (nominal 15) | ~16,3 |
+| Brilho médio | 126 de 255 | 126 de 255 |
+| Exposição lida | −4 (valor padrão, não o atual) | −3 |
+| Ganho lido | 174 (valor padrão, não o atual) | 174 |
+| Balanço de branco lido | não disponível | 6500, automático |
+
+- A captura já abre em 1280 px de largura, a largura de referência da
+  calibração (L6). Não é preciso forçar a resolução.
+- Pelo MSMF, o OpenCV 5.1.0 devolve o valor **padrão** do controle, não o atual
+  (`readComplexProperty` em `cap_msmf.cpp`). Pelo DSHOW ele lê o valor atual.
+- Cor: a conferir nas imagens de `probe_frames`.
 
 ## L1 — Conexão e configuração
 
@@ -146,6 +168,12 @@ K = N / (L × objetiva × zoom), com a captura a 1280 px de largura.
 | 7.4 | FPS na barra de status | Anote o valor | |
 | 7.5 | Exposure e Gain | Têm efeito? Anote as faixas úteis | |
 | 7.6 | Redimensionar a janela | A imagem não fica esticada; a barra de escala e a medida continuam certas | |
+
+**A conferir em 7.1 e 7.5** (previsto pela leitura do código e por simulação;
+ainda não visto na câmera):
+- No primeiro Start o programa fixa a exposição em −4. Do segundo em diante ela
+  fica em −6, e o slider continua mostrando 90. A imagem deve ficar mais escura.
+- Ao abrir, o programa pede ganho 150, abaixo do mínimo da câmera (174).
 
 ## L8 — Regressão da interface
 
