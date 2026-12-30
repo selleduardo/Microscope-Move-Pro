@@ -17,6 +17,8 @@ GOOD_ANSWERS = {
     "1 getcaldone": b"3\r\n",
     "2 getcaldone": b"3\r\n",
     "3 getcaldone": b"3\r\n",
+    # Venus-1 manual: one "lower upper" line per axis, in the user unit (um here).
+    "getlimit": b"0.000000 75000.000000\r\n0.000000 50000.000000\r\n0.000000 12000.000000\r\n",
 }
 
 
@@ -72,6 +74,20 @@ def test_corvus_that_answers_connects(port):
     assert p.baud == 57600 and p.timeout == CorvusStage.Corvus.replyTimeout
     # Same start-up commands as pystages: 3 axes, micrometres, joystick on.
     assert p.written[:4] == [b"3 setdim ", b"1 -1 setunit ", b"-1 getunit ", b"1 j "]
+
+
+def test_travel_limits_read_per_axis(port):
+    c = CorvusStage.Corvus("COM5")
+    assert c.limits == [(0.0, 75.0), (0.0, 50.0), (0.0, 12.0)] and c.limitsError == ""
+    assert b"getlimit " in port.instances[-1].written
+
+
+def test_incomplete_limits_fall_back(port):
+    port.answers = dict(GOOD_ANSWERS, getlimit=b"0.000000 75000.000000\r\n")
+    c = CorvusStage.Corvus("COM5")
+    assert c.connected and c.xOK
+    assert c.limits == [(0.0, 25.0)] * 3
+    assert "no answer" in c.limitsError
 
 
 def test_silent_port_gives_error_instead_of_hanging(port):

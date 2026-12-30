@@ -51,10 +51,14 @@ each PC and is not stored in git.
 | `[camera] gain` | `174` | Gain applied every time the camera opens, in camera units: 174 (minimum, least noise) to 1023. |
 | `[calibration] px_per_um_per_mag` | `0.1498` | Scale constant K, see [Scale calibration](#scale-calibration). **Provisional.** |
 
-Travel limit and jog speeds are constants at the top of
-`src/hardware/CorvusStage.py` (`posLimit` = 25 mm, `maxXYVel` = 0.4 mm/s,
-`maxZVel` = 0.16 mm/s, `homingTimeout` = 300 s). They still have to be checked
-against the real stage.
+The travel of each axis is read from the controller (`getlimit`) once the
+stage is homed: homing sets it at the limit switches. The status bar shows it
+at start-up, and the tooltip of "Corvus: COMx" keeps it. If it cannot be read,
+the program says so and limits every axis to 0 to 25 mm (`fallbackLimit`).
+
+Jog speeds are constants at the top of `src/hardware/CorvusStage.py`
+(`maxXYVel` = 0.4 mm/s, `maxZVel` = 0.16 mm/s, `homingTimeout` = 300 s). They
+still have to be checked against the real stage.
 
 ## Running
 
@@ -182,8 +186,8 @@ only, no motion). Run it with the program closed.
 ## Known limitations
 
 - Scale calibration (K) is provisional until measured (see above).
-- Travel limit (25 mm), jog speeds and homing timeout are not yet checked on the
-  real stage.
+- Jog speeds and homing timeout are not yet checked on the real stage. Reading
+  the travel from the controller is not yet confirmed on it either.
 - Moves are sent without waiting and one at a time, and the stop uses Ctrl-C.
   This follows the Corvus manual but still has to be confirmed on the
   controller (see the lab checklist).

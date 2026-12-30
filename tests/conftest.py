@@ -65,6 +65,7 @@ def devices(monkeypatch):
     FakeCorvus.caldone = 3
     FakeCorvus.cal_polls = 2
     FakeCorvus.move_polls = 3
+    FakeCorvus.limits_um = [(0.0, 20000.0), (0.0, 80000.0), (0.0, 15000.0)]
     FakeCorvus.instances = []
     FakeCapture.working = True
     FakeCapture.instances = []

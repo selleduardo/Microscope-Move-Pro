@@ -378,6 +378,21 @@ class MainWindow(FormUI, WindowUI):
                 spin.setValue(value)
                 spin.blockSignals(False)
 
+    def ApplyStageLimits(self):
+        """Let the position boxes take the travel of each axis (read from the controller)."""
+        spins = (self.xPosSpin, self.yPosSpin, self.zPosSpin)
+        for spin, (lower, upper) in zip(spins, self.motors.limits):
+            spin.blockSignals(True)  # a clamped value must not start a move
+            spin.setRange(lower, upper)
+            spin.blockSignals(False)
+        travel = ", ".join(f"{axis} {lower:g} to {upper:g}"
+                           for axis, (lower, upper) in zip("XYZ", self.motors.limits))
+        self.stageLabel.setToolTip(f"Travel (mm): {travel}")
+        if self.motors.limitsError:
+            QMessageBox.warning(self, "Stage travel", self.motors.limitsError)
+        else:
+            self.statusbar.showMessage(f"Stage travel from the controller (mm): {travel}", 15000)
+
     def InitializeDevices(self):
         port = self.config.get("corvus", "port", fallback="COM5")
         # The window is shown but the event loop has not started yet: draw it
@@ -404,6 +419,7 @@ class MainWindow(FormUI, WindowUI):
         self.stageLabel.setText(f"Corvus: {port}")
         if self.motors.xOK and self.motors.yOK and self.motors.zOK:
             self.SetStageLeds("green")
+            self.ApplyStageLimits()
             self.SetPosSpins(self.motors.xPOS, self.motors.yPOS, self.motors.zPOS)
         else:
             self.SetStageLeds("yellow")
@@ -448,6 +464,7 @@ class MainWindow(FormUI, WindowUI):
 
         if ok:
             self.SetStageLeds("green")
+            self.ApplyStageLimits()
             self.SetPosSpins(self.motors.xPOS, self.motors.yPOS, self.motors.zPOS)
         else:
             self.SetStageLeds("red")

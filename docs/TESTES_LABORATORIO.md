@@ -111,6 +111,14 @@ branca e "Não está respondendo".
 **Antes:** afaste a objetiva de tudo. O homing leva os três eixos, inclusive o Z,
 **aos dois fins de curso** (`cal` e depois `rm`).
 
+**Atenção: nesta versão, o programa não consegue parar o homing.** Pelo
+manual (Venus-1, `cal` e `rm`), a Corvus não atende nenhum comando enquanto
+faz `cal` e `rm`. O programa fica esperando a resposta e a janela não
+responde durante o homing. O botão vermelho e o Esc não funcionam, embora o
+diálogo diga que funcionam. Além disso, o Ctrl-C só interromperia o comando
+em execução: o `rm`, que já está na fila, começaria logo depois. Para parar o
+homing, desligue a Corvus.
+
 | # | Passo | Esperado | Resultado / observações |
 |---|---|---|---|
 | 2.1 | Ligar a Corvus sem homing e abrir o programa | Diálogo de homing com OK/Cancelar | |
@@ -121,23 +129,23 @@ branca e "Não está respondendo".
 | 2.6 | O homing cabe em `homingTimeout` (300 s)? | Sim; anote o tempo real | |
 
 **Ajustes a partir do L2:**
-- `posLimit` (hoje 25 mm, igual para os três eixos). Se os cursos forem
-  diferentes, anote os três valores.
-- `homingTimeout`.
-
-Os dois ficam em `src/hardware/CorvusStage.py`.
+- `homingTimeout`, em `src/hardware/CorvusStage.py`.
+- O curso de cada eixo vem da Corvus (`getlimit`) depois do homing. Confira
+  se os valores que o programa mostra na barra de status (e na dica de
+  "Corvus: COMx") batem com o curso real de cada eixo.
 
 ## L3 — Movimentos
 
 | # | Passo | Esperado | Resultado / observações |
 |---|---|---|---|
-| 3.1 | Setas X/Y/Z com passo de 0,1 mm, nos dois sentidos | Cada eixo anda 0,1 mm (leitura na interface); anote o sentido do movimento **na imagem** | |
+| 3.1 | Setas X/Y/Z com passo de 0,1 mm, nos dois sentidos | Cada eixo anda 0,1 mm (leitura na interface); anote o sentido do movimento **na imagem** | 30/12/2026: anda com as setas; distância e sentido na imagem a anotar |
 | 3.2 | Clicar duas vezes rápido na mesma seta | O segundo clique é ignorado ("Stage is still moving") | |
-| 3.3 | Digitar uma posição em X e dar Enter | Vai à posição; Y e Z não mudam | |
+| 3.3 | Digitar uma posição em X e dar Enter | Vai à posição; Y e Z não mudam | 30/12/2026: vai à posição digitada |
 | 3.4 | Go To numa posição salva (diferente nos 3 eixos) | **Os três eixos** chegam ao alvo (pela leitura do código e do manual, na versão anterior cada comando desfazia o anterior; não foi visto no hardware) | |
 | 3.5 | Duplo clique num detalhe fora do centro | O detalhe vai para o centro da imagem; anote o erro em px | |
 | 3.6 | Duplo clique com Flip H/V ligados | Anotar o comportamento (limitação conhecida: o duplo clique supõe imagem sem espelhamento) | |
-| 3.7 | Pedir posição acima do limite e abaixo de 0 | O movimento para no limite (0 ou `posLimit`) | |
+| 3.7 | Pedir posição acima do limite e abaixo de 0 | O movimento para no limite do eixo (o curso lido da Corvus) | 30/12/2026, commit ac07549 (limite fixo de 25 mm nos três eixos): ia de 0 a 25, mas em 25 o eixo ainda estava antes do meio do curso. Agora o curso é lido da Corvus; a conferir |
+| 3.9 | Abrir o programa com a Corvus já com homing | Barra de status: "Stage travel from the controller (mm): X 0 to …, Y …, Z …"; os valores batem com o curso real; as caixas de posição vão até eles | |
 | 3.8 | Mexer o joystick da Corvus e depois digitar só o Z | X e Y ficam onde o joystick deixou | |
 
 ## L4 — Jog contínuo
@@ -217,6 +225,6 @@ confere a correção na câmera.
 ## Depois dos testes
 
 1. Gravar as versões usadas: `pip freeze > requirements-tested.txt` (commitar).
-2. Ajustar `posLimit`, as velocidades e o `homingTimeout` em `CorvusStage.py`,
+2. Ajustar as velocidades e o `homingTimeout` em `CorvusStage.py`,
    e o K em `config.ini`. Registrar no README os valores e a data.
 3. Passar os resultados para o relatório técnico (validação e limitações).

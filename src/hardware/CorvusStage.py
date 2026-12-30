@@ -14,6 +14,10 @@ CTRL_C = b"\x03"
 
 BAUD = 57600  # same as pystages
 
+# "getlimit" reports +/-16383 mm for an axis with no limits (not homed since
+# power-on, or after "reset"): Venus-1 manual, setlimit/getlimit.
+NO_LIMIT_UM = 16383000.0
+
 
 class NoReply(Exception):
     """The controller did not answer a query within the serial timeout."""
@@ -60,6 +64,24 @@ class CorvusLink(pystages.corvus.Corvus):
         self.serial.reset_input_buffer()
         return super().send_receive(command)
 
+    def get_limits(self):
+        """
+        Travel limits of the three axes, in micrometres: [(lower, upper)] * 3.
+        cal and rm set them at the limit switches. "getlimit" answers one line
+        per axis ("lower upper") for setdim 3.
+        """
+        self.serial.reset_input_buffer()
+        self.send("3 setdim")
+        self.send("getlimit")
+        limits = []
+        for _ in range(3):
+            line = self.receive()
+            values = line.split()
+            if len(values) != 2:
+                raise ProtocolError("getlimit", line, "lower upper")
+            limits.append((float(values[0]), float(values[1])))
+        return limits
+
     def receive(self):
         response = self.serial.read_until(b"\r\n")
         if not response.endswith(b"\r\n"):
@@ -86,7 +108,7 @@ class Corvus:
 
     stage = None
 
-    posLimit = 25  # mm, software safety clamp - adjust to the real stage travel range
+    fallbackLimit = 25  # mm, travel used on every axis if the controller's limits cannot be read
     maxXYVel = 0.4  # mm/s, jog speed scale for X/Y
     maxZVel = 0.16  # mm/s, jog speed scale for Z
     jogInterval = 0.1  # s, fixed tick used for continuous jog (matches UI poll rate)
@@ -103,6 +125,9 @@ class Corvus:
         self.xWait = self.yWait = self.zWait = self.jogInterval
         self.defaultVelocity = None
         self.stopRequested = False
+        # Travel of X, Y and Z in mm, read from the controller once homed.
+        self.limits = [(0.0, float(self.fallbackLimit))] * 3
+        self.limitsError = ""
 
         try:
             self.stage = CorvusLink(port_name, self.replyTimeout)
@@ -146,6 +171,7 @@ class Corvus:
 
         if homed:
             self.xOK = self.yOK = self.zOK = True
+            self.ReadLimits()
             self.UpdatePositions()
         else:
             self.xhoming = self.yhoming = self.zhoming = True
@@ -182,9 +208,9 @@ class Corvus:
         self.xOK = self.yOK = self.zOK = False
         self.xhoming = self.yhoming = self.zhoming = True
         self.stopRequested = False
-        # It is not confirmed on the controller that "getcaldone" is answered
-        # while cal/rm run; if it is only answered at the end, wait for it up to
-        # the homing timeout rather than fail after replyTimeout.
+        # cal and rm block the controller's command interpreter (Venus-1
+        # manual, cal and rm), so "getcaldone" is only answered once both are
+        # over: wait for it up to the homing timeout, not replyTimeout.
         queryTimeout = self.stage.serial.timeout
         self.stage.serial.timeout = self.homingTimeout
         try:
@@ -208,11 +234,36 @@ class Corvus:
             self.xhoming = self.yhoming = self.zhoming = False
 
         self.xOK = self.yOK = self.zOK = True
+        self.ReadLimits()
         self.UpdatePositions()
         return True, ""
 
-    def _Clamp(self, pos_mm):
-        return min(max(pos_mm, 0.0), self.posLimit)
+    def ReadLimits(self):
+        """
+        Read the travel of each axis from the controller (set by cal and rm at
+        the limit switches) into self.limits, in mm. If it cannot be read, use
+        0 to fallbackLimit on every axis and say why in self.limitsError.
+        Returns True if the controller's limits are in use.
+        """
+        self.limitsError = ""
+        try:
+            limits = self.stage.get_limits()
+            for axis, (lower, upper) in zip("XYZ", limits):
+                if max(abs(lower), abs(upper)) >= NO_LIMIT_UM:
+                    raise ValueError(f"{axis} has no limits ({lower:g} to {upper:g} um): not homed?")
+                if lower >= upper:
+                    raise ValueError(f"{axis} lower limit {lower:g} um is not below the upper one {upper:g} um")
+        except Exception as e:
+            self.limits = [(0.0, float(self.fallbackLimit))] * 3
+            self.limitsError = (f"Could not read the travel limits from the controller ({e}). "
+                                f"Moves are limited to 0 to {self.fallbackLimit} mm on every axis.")
+            return False
+        self.limits = [(lower / 1000.0, upper / 1000.0) for lower, upper in limits]
+        return True
+
+    def _Clamp(self, axis_index, pos_mm):
+        lower, upper = self.limits[axis_index]
+        return min(max(pos_mm, lower), upper)
 
     def MoveAbsoluteXYZ(self, x, y, z):
         """Move all three axes to (x, y, z) mm with a single command."""
@@ -221,7 +272,7 @@ class Corvus:
         try:
             if self.stage.is_moving:
                 return self._Fail("Stage is still moving; command ignored.")
-            target = [self._Clamp(v) * 1000.0 for v in (x, y, z)]
+            target = [self._Clamp(i, v) * 1000.0 for i, v in enumerate((x, y, z))]
             self.stage.send("3 setdim")
             self.stage.send("{0} {1} {2} move".format(*target))
         except Exception as e:
@@ -248,8 +299,8 @@ class Corvus:
                 return self._Fail("Stage is still moving; command ignored.")
             p = self.stage.position
             current = [p.x / 1000.0, p.y / 1000.0, p.z / 1000.0]
-            # Keep the target inside the software travel limits.
-            step = [self._Clamp(c + d) - c for c, d in zip(current, (dx, dy, dz))]
+            # Keep the target inside the travel limits.
+            step = [self._Clamp(i, c + d) - c for i, (c, d) in enumerate(zip(current, (dx, dy, dz)))]
             if all(s == 0.0 for s in step):
                 return self._Fail("Travel limit reached.")
             # Same commands as pystages' move_relative, without its blocking wait.

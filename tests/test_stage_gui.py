@@ -66,8 +66,8 @@ def test_relative_move_clamped_to_travel(make_window, stage, qapp):
     w = make_window()
     s = stage()
     w.xyStepSpin.setValue(25)
-    w.MoveRight()  # from x = 1 mm
-    assert xyz(s.moves()[-1])[0] == pytest.approx((CorvusStage.Corvus.posLimit - 1.0) * 1000)
+    w.MoveRight()  # from x = 1 mm; the fake's X travel is 0 to 20 mm
+    assert xyz(s.moves()[-1])[0] == pytest.approx((20.0 - 1.0) * 1000)
     poll_until_stopped(w, qapp)
     w.MoveLeft()
     poll_until_stopped(w, qapp)
@@ -234,3 +234,45 @@ def test_homing_interrupted_by_stop(make_window, devices, dialogs, stage):
     failed = [d for d in dialogs if d[0] == "critical" and d[1] == "Homing failed"]
     assert failed and "interrupted" in failed[0][2]
     assert not w.motors.xOK
+
+
+def test_travel_read_from_controller(make_window, stage, dialogs, qapp):
+    """Each axis takes the travel the controller reports, not a fixed 25 mm."""
+    w = make_window()
+    s = stage()
+    assert "getlimit" in s.sent
+    assert [(sp.minimum(), sp.maximum()) for sp in (w.xPosSpin, w.yPosSpin, w.zPosSpin)] == \
+        [(0.0, 20.0), (0.0, 80.0), (0.0, 15.0)]
+    assert "Y 0 to 80" in w.stageLabel.toolTip()
+    assert not [d for d in dialogs if d[1] == "Stage travel"]
+    w.yPosSpin.setValue(60.0)  # beyond the old 25 mm clamp
+    qapp.processEvents()
+    assert xyz(s.moves()[-1]) == [1000.0, 60000.0, 3000.0]
+    poll_until_stopped(w, qapp)
+    s.pos = [1000.0, 60000.0, 3000.0]
+    ok, _ = w.motors.MoveAbsoluteXYZ(30.0, 100.0, -5.0)
+    assert ok and xyz(s.moves()[-1]) == [20000.0, 80000.0, 0.0]
+
+
+@pytest.mark.parametrize("limits", [
+    None,                                                   # no answer
+    [(0.0, 20000.0), (0.0, 80000.0), (-16383000.0, 16383000.0)],  # Z without limits
+    [(0.0, 20000.0), (5000.0, 5000.0), (0.0, 15000.0)],     # empty range
+])
+def test_travel_unreadable_falls_back_to_25_mm(make_window, devices, dialogs, limits):
+    FakeCorvus, _ = devices
+    FakeCorvus.limits_um = limits
+    w = make_window()
+    warning = [d for d in dialogs if d[1] == "Stage travel"]
+    assert warning and "25 mm" in warning[0][2]
+    assert [sp.maximum() for sp in (w.xPosSpin, w.yPosSpin, w.zPosSpin)] == [25.0] * 3
+    assert w.motors.limits == [(0.0, 25.0)] * 3
+
+
+def test_homing_reads_travel(make_window, devices, dialogs, stage, qapp):
+    FakeCorvus, _ = devices
+    FakeCorvus.caldone = 0
+    w = make_window()  # the homing dialog answers OK
+    assert led_is(w.xOK, "green")
+    assert stage().sent.count("getlimit") == 1  # only after homing, not before
+    assert w.yPosSpin.maximum() == 80.0

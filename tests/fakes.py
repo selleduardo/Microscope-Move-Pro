@@ -45,6 +45,8 @@ class FakeCorvus:
     caldone = 3          # value of "getcaldone" at connection
     cal_polls = 2        # getcaldone queries before homing reports done (None: never)
     move_polls = 3
+    # "getlimit" in micrometres, per axis; None: the query fails.
+    limits_um = [(0.0, 20000.0), (0.0, 80000.0), (0.0, 15000.0)]
     instances = []
 
     def __init__(self, dev=None, timeout=None):
@@ -98,6 +100,12 @@ class FakeCorvus:
         if command == "gv":
             return str(self.vel)
         raise AssertionError(f"unexpected query {command!r}")
+
+    def get_limits(self):
+        self.sent.append("getlimit")
+        if FakeCorvus.limits_um is None:
+            raise NoReply("no answer from the controller within 3 s")
+        return list(FakeCorvus.limits_um)
 
     # --- pystages properties used by CorvusStage
     @property
