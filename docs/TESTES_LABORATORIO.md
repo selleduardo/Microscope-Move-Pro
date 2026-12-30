@@ -32,9 +32,9 @@ validação do relatório técnico.
 | Windows (versão) | |
 | Python (`python --version`) | 3.12.16 (Anaconda, ambiente `microscope`); OpenCV 5.1.0 |
 | Pacotes (`pip freeze > requirements-tested.txt`) | arquivo gerado? |
-| Firmware da Corvus (comando `version`) | |
-| Modelo da Corvus (comando `identify`) | |
-| Porta COM | |
+| Firmware da Corvus (comando `version`) | 4.58 (resposta `' 4.58'`) |
+| Modelo da Corvus (comando `identify`) | `Corvus Eco 1 458 1 200` |
+| Porta COM | COM5: "USB Serial Port", FTDI, VID:PID 0403:6001, nº de série 5 (única porta serial do PC) |
 | Câmera (modelo, resolução capturada) | The Imaging Source DFK 23U445, nº de série 8410454; 1280×960. No Windows: **índice 1** no OpenCV (o 0 é a webcam HD Pro Webcam C920) |
 | Driver da câmera (Gerenciador de Dispositivos: fornecedor e versão) | |
 | Objetivas disponíveis | |
@@ -86,16 +86,21 @@ branca e "Não está respondendo".
   de `-1 getunit` para sempre. Isso acontecia antes do Qt desenhar a janela.
   Corrigido: cada pergunta espera no máximo 3 s (`replyTimeout`), a janela é
   desenhada antes da conexão e, sem resposta, aparece o aviso de L1.
-- Por que a Corvus não respondeu: a conferir com `scripts/probe_corvus.py`
-  (porta errada, Corvus desligada com o conversor USB ainda alimentado, ou
-  velocidade diferente de 57600 baud).
+- Sondagem depois do travamento (`scripts/probe_corvus.py`, commit ac07549,
+  Python 3.15.0, pyserial 3.5): a Corvus responde em COM5 a 57600 baud,
+  `version` e `identify` em 0,01 a 0,02 s. Porta e velocidade estão certas.
+  O firmware 4.58 tem `getcaldone` (exige 4.42).
+- Em seguida o programa (commit ac07549) abriu e conectou: "Corvus: COM5" e
+  LEDs verdes, ou seja, a Corvus respondeu a `-1 getunit` e informou os três
+  eixos com homing feito. O travamento não se repetiu; a causa da falta de
+  resposta naquela vez não foi identificada.
 
 ## L1 — Conexão e configuração
 
 | # | Passo | Esperado | Resultado / observações |
 |---|---|---|---|
 | 1.1 | Primeira execução sem `config.ini` | Arquivo criado com os valores padrão | |
-| 1.2 | Porta correta no `config.ini` | Barra de status "Corvus: COMx"; LEDs verdes (ou amarelos, pedindo homing) | |
+| 1.2 | Porta correta no `config.ini` | Barra de status "Corvus: COMx"; LEDs verdes (ou amarelos, pedindo homing) | OK em 30/12/2026: "Corvus: COM5", LEDs verdes (commit ac07549) |
 | 1.3 | Porta errada no `config.ini` | Aviso "Corvus not connected" com a porta e o erro; LEDs vermelhos; o programa continua aberto | |
 | 1.4 | Corvus desligada ou cabo solto ao abrir | Mesmo aviso de 1.3 | |
 | 1.5 | A porta abre mas a Corvus não responde (Corvus desligada com o USB ligado, ou outro aparelho na porta) | Janela desenhada, "Corvus: connecting (COMx)..." na barra de status por até ~3 s, depois aviso "Corvus not connected" com "COMx opened, but nothing on it answered"; LEDs vermelhos; o programa continua aberto | |
